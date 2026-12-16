@@ -12,7 +12,7 @@ openshellWorkspace:
   project: saw-upstream
   portalNamespace: saw-portal
   # Set reconcilerImage for a digest-pinned mirror or candidate build.
-  defaultReconcilerImage: "ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:d8dd62bfe6d345b5c6653c6d6feba381ba31731df586eca4f76f1954143b3989"
+  defaultReconcilerImage: "ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127"
   oidc: {}
   governanceNamespace: openshell-agents
   apf:
