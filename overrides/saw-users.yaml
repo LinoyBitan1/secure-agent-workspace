@@ -12,7 +12,14 @@
 #       deployment: {mode: container}
 #     pruneOnRemove: true
 #
-users: []
+users:
+  - name: jira7247c
+    profiles: [data-science]
+    webSearch:
+      enabled: false
+    values:
+      deployment:
+        mode: container
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the host of deploymentProfiles.custom-inference (overrides/governance-profiles.yaml).
