@@ -54,6 +54,13 @@ def test_stock_certgen_has_no_api_token_and_signer_has_fixed_names(objects):
     assert certgen["volumeMounts"] == [{"name": "pki", "mountPath": "/pki"}]
     assert next(v["emptyDir"]["medium"] for v in pod["volumes"] if v["name"] == "pki") == "Memory"
     assert not any("secret" in v for v in pod["volumes"])
+    [signer] = pod["containers"]
+    assert signer["env"] == [{"name": "PYTHONDONTWRITEBYTECODE", "value": "1"}]
+    pod_policy = objects["ValidatingAdmissionPolicy", f"{GW}-sandbox-pods"]["spec"]
+    [pki_validation] = [rule["expression"] for rule in pod_policy["validations"]
+                        if rule["expression"].startswith("!variables.pki ||")]
+    assert "!has(c.envFrom) && c.env.size() == 1" in pki_validation
+    assert "SAW_PROJECT_APF_PUBLIC_JWT" not in pki_validation
     names = [f"{GW}-{leaf}" for leaf in ("pki-seed", "ca-signing", "server-tls", "peer-tls",
                                        "reconciler-tls", "jwt", "public-ca")]
     assert objects["Role", f"{GW}-pki"]["rules"] == [

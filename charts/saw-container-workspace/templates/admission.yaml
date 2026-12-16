@@ -235,8 +235,11 @@ spec:
          variables.pod.containers.size() == 1 && variables.pod.containers.all(c,
            c.name == 'signer' && c.image == {{ $.Values.bootstrapImage | toJson }} &&
            c.command == ['python3', '/scripts/pki.py'] && c.args == {{ include "saw-container-workspace.pkiArgs" $ }} &&
-           !has(c.envFrom) && c.env.size() == 1 && c.env.all(e, !has(e.valueFrom) &&
-             e.name == 'PYTHONDONTWRITEBYTECODE' && e.value == '1') &&
+           !has(c.envFrom) && c.env.size() == {{ ternary 2 1 $.Values.workspace.enabled }} &&
+           !has(c.env[0].valueFrom) && c.env[0].name == 'PYTHONDONTWRITEBYTECODE' && c.env[0].value == '1' &&
+           {{- if $.Values.workspace.enabled }}
+           !has(c.env[1].valueFrom) && c.env[1].name == 'SAW_PROJECT_APF_PUBLIC_JWT' && c.env[1].value == 'true' &&
+           {{- end }}
            c.volumeMounts.size() == 3 && c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
              (m.name == 'pki' && m.mountPath == '/pki' ||
               m.name == 'scripts' && m.mountPath == '/scripts' && m.readOnly ||

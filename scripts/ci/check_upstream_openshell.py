@@ -155,11 +155,15 @@ def render_workspace(chart, *, release, namespace, mode):
             (companion_source, COMPANION_CHART, ["policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy",
                                                 "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy"]),
         ):
-            release_name = source["helm"]["releaseName"]
+            settings = source["helm"]
             values = chart.parent / f"{package.name}-values.json"
-            values.write_text(json.dumps(source["helm"]["valuesObject"]), encoding="utf-8")
+            values.write_text(json.dumps(settings["valuesObject"]), encoding="utf-8")
             api_flags = [arg for api in capabilities for arg in ("--api-versions", api)]
-            result = helm("template", release_name, package, "--namespace", namespace, "-f", values, *api_flags)
+            parameters = [arg for parameter in settings.get("parameters", [])
+                          for arg in ("--set-string" if parameter.get("forceString") else "--set",
+                                      f"{parameter['name']}={parameter['value']}")]
+            result = helm("template", settings["releaseName"], package, "--namespace", namespace,
+                          "-f", values, *api_flags, *parameters)
             documents.extend(parse_render(result))
     except (KeyError, StopIteration, TypeError, ValueError):
         raise CheckError("The GitOps render has invalid upstream Application sources or destinations.") from None
