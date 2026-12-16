@@ -37,12 +37,9 @@ rbac:
 podLabels:
   saw.redhat.com/kubernetes-api: allow
 podSecurityContext:
-  fsGroup: null
   runAsNonRoot: true
   seccompProfile:
     type: RuntimeDefault
-securityContext:
-  runAsUser: null
 resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {memory: 1Gi}

@@ -376,10 +376,15 @@
 {{- $bomValues := include "saw-users.profiles" $scope | fromYaml -}}
 {{- $_ := set $bomValues "imageOverrides" $imageOverrides -}}
 {{- $_ := set $bomValues "harnessEnabled" $harnessEnabled -}}
+{{- /* Argo's Application valuesObject can lose null leaves. String-backed Helm
+parameters pass typed nulls to Helm, which removes the stock fixed identities
+and lets OpenShift restricted-v2 assign the workspace UID and fsGroup. */ -}}
+{{- $gatewayParameters := list (dict "name" "podSecurityContext.fsGroup" "value" "null")
+      (dict "name" "securityContext.runAsUser" "value" "null") -}}
 {{- $appSources := dict
       $gateway (dict "repoURL" "oci://quay.io/ai-openshell/charts/openshell"
       "targetRevision" "sha256:b54e51396fbbbb1ef00b9272590a261c62455ea880ce6f6c0f4c15dbcb3afd94"
-      "path" "." "helm" (dict "releaseName" $gateway "valuesObject" $gatewayValues))
+      "path" "." "helm" (dict "releaseName" $gateway "valuesObject" $gatewayValues "parameters" $gatewayParameters))
       $bom (include "saw-users.workspaceSource" (dict "root" $root "owner" $owner "path" "charts/saw-bom"
       "release" $bom "values" $bomValues) | fromJson) -}}
 {{- $result := list $namespace $deny $desired -}}
