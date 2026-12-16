@@ -187,10 +187,24 @@ def test_workspace_with_shared_interceptor_publishes_the_public_identity(tmp_pat
     result = template(ROOT / "charts/saw-container-workspace", "-f", str(values),
                       "--api-versions", "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy", namespace="saw-alice")
     assert result.returncode == 0, result.stderr
-    role = next(item for item in yaml.safe_load_all(result.stdout) if item and item["kind"] == "Role"
-                and item["metadata"]["name"] == "saw-alice-gateway-pki")
+    objects = {(item["kind"], item["metadata"]["name"]): item
+               for item in yaml.safe_load_all(result.stdout) if item}
+    gateway_name = "saw-alice-gateway"
+    pki_name = f"{gateway_name}-pki"
+    role = objects["Role", pki_name]
     [read_public] = [rule for rule in role["rules"] if rule["resources"] == ["configmaps"] and rule["verbs"] == ["get"]]
     assert read_public["resourceNames"] == ["saw-alice-gateway-apf-jwt-public"]
+    [signer] = objects["Job", pki_name]["spec"]["template"]["spec"]["containers"]
+    assert signer["env"] == [
+        {"name": "PYTHONDONTWRITEBYTECODE", "value": "1"},
+        {"name": "SAW_PROJECT_APF_PUBLIC_JWT", "value": "true"},
+    ]
+    pod_policy = objects["ValidatingAdmissionPolicy", f"{gateway_name}-sandbox-pods"]
+    [pki_validation] = [rule["expression"] for rule in pod_policy["spec"]["validations"]
+                        if rule["expression"].startswith("!variables.pki ||")]
+    assert "!has(c.envFrom) && c.env.size() == 2" in pki_validation
+    assert "!has(c.env[0].valueFrom) && c.env[0].name == 'PYTHONDONTWRITEBYTECODE' && c.env[0].value == '1'" in pki_validation
+    assert "!has(c.env[1].valueFrom) && c.env[1].name == 'SAW_PROJECT_APF_PUBLIC_JWT' && c.env[1].value == 'true'" in pki_validation
     gateway = rendered[("Application", "saw-alice-gateway")]["spec"]["source"]["helm"]["valuesObject"]
     [interceptor] = gateway["gatewayConfig"]["openshell.gateway.interceptors"]
     assert interceptor["name"] == "governance"
