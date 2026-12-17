@@ -44,6 +44,7 @@ openshellWorkspace:
         # Pattern Keycloak's public issuer terminates on OpenShift ingress.
         - to:
             - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-ingress}}
+            - ipBlock: {cidr: 10.10.10.101/32}
           ports: [{protocol: TCP, port: 443}]
   network:
     # Shared by supervisor policies for disjoint named workspace namespaces.
@@ -71,6 +72,7 @@ openshellWorkspace:
         ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}, {protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}]
       - to:
           - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-ingress}}
+          - ipBlock: {cidr: 10.10.10.101/32}
         ports: [{protocol: TCP, port: 443}]
   profiles:
     data-science:
