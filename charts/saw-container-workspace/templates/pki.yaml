@@ -43,9 +43,7 @@ spec:
           args: {{ include "saw-container-workspace.pkiArgs" . }}
           env:
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
-            {{- if .Values.workspace.enabled }}
             - {name: SAW_PROJECT_APF_PUBLIC_JWT, value: "true"}
-            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

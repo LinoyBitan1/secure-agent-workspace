@@ -6,13 +6,9 @@ certgenImage: quay.io/opendatahub/odh-openshell-gateway@sha256:e4b89770ef55238cc
 apfImages: {}
 sandboxControllerUsername: system:serviceaccount:agent-sandbox-system:agent-sandbox-controller
 
-# The Phase 1 checker renders only security/PKI. A workspace rollout supplies these.
+# Both Git and portal intake supply the complete workspace contract.
 workspace:
-  enabled: false
   mode: container
-  ownerSubject: ""
-  confidential: false
-  auditReceipts: false
   slots: {}
   credentialBindings: []
   vaultPrefix: ""
@@ -29,10 +25,8 @@ network:
     egress: []
   governanceNamespace: ""
 
-# The parent supplies a published runtime digest, HTTPS issuer, approved
-# profiles and a site-owned compiler contract when enabling the reconciler.
+# Each workspace has one reconciler with a site-approved profile.
 reconciler:
-  enabled: false
   image: ""
   ownerIssuer: ""
   approvedProfiles: []

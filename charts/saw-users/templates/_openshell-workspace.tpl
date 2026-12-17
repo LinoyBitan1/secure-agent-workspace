@@ -273,7 +273,7 @@
 {{- end -}}
 {{- $_ := set $compiler "workloadRuntimeClassDigest" $site.kataRuntimeClassDigest -}}
 {{- end -}}
-{{- $workspace := dict "enabled" true "mode" $mode "slots" $slots "credentialBindings" $credentialBindings
+{{- $workspace := dict "mode" $mode "slots" $slots "credentialBindings" $credentialBindings
       "vaultPrefix" $prefix "secretStore" ($site.secretStore | default "vault-backend") -}}
 {{- with $storage.workspaceClass -}}{{ $_ := set $workspace "storageClass" . -}}{{- end -}}
 {{- with $storage.sharedClass -}}{{ $_ := set $workspace "sharedStorageClass" . -}}{{- end -}}
@@ -282,7 +282,7 @@
 {{- $_ := set $compiler "customInferenceURL" . -}}
 {{- end -}}
 {{- $reconcilerImage := include "saw-users.workspaceReconcilerImage" $root -}}
-{{- $reconciler := dict "enabled" true "image" $reconcilerImage
+{{- $reconciler := dict "image" $reconcilerImage
       "ownerIssuer" $issuer "approvedProfiles" (list $profile) "compiler" $compiler "allowedImages" $images "relaySlots" $relaySlots
       "modelInputKeys" (keys $modelInputs | sortAlpha) -}}
 {{- with $storage.reconcilerClass -}}{{ $_ := set $reconciler "storageClass" . -}}{{- end -}}

@@ -17,11 +17,25 @@ GW = "saw-pilot-gateway"
 
 
 @pytest.fixture(scope="module")
-def objects():
+def companion_command(tmp_path_factory):
     if not shutil.which("helm"):
         pytest.skip("Helm is required")
-    result = subprocess.run(["helm", "template", NS, str(CHART), "-n", NS], check=True,
-                            capture_output=True, text=True)
+    from test_saw_users_chart import ROOT, app, docs_from, helm
+
+    parent = docs_from(helm("template", "saw-users", str(ROOT / "charts/saw-users"),
+                            "-f", str(ROOT / "overrides/saw-container.yaml"),
+                            "--set", "users[0].name=pilot,users[0].values.deployment.mode=container"))
+    sources = app(parent, NS)["spec"]["sources"]
+    companion = next(s for s in sources if s["path"] == "charts/saw-container-workspace")
+    values = tmp_path_factory.mktemp("workspace") / "companion.json"
+    values.write_text(json.dumps(companion["helm"]["valuesObject"]))
+    return ["helm", "template", NS, str(CHART), "-n", NS, "-f", str(values),
+            "--api-versions", "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy"]
+
+
+@pytest.fixture(scope="module")
+def objects(companion_command):
+    result = subprocess.run(companion_command, check=True, capture_output=True, text=True)
     return {(doc["kind"], doc["metadata"]["name"]): doc for doc in yaml.safe_load_all(result.stdout) if doc}
 
 
@@ -296,35 +310,31 @@ def test_operator_trust_is_workspace_local_and_only_leaf_renews(tmp_path, monkey
     assert issuer not in objects
 
 
-def test_opt_in_workspace_keeps_raw_vault_key_and_uses_projected_owner(tmp_path):
-    if not shutil.which("helm"):
-        pytest.skip("Helm is required")
-    values = Path(__file__).resolve().parents[1] / "fixtures/upstream-openshell-companion-values.yaml"
-    command = ["helm", "template", NS, str(CHART), "-n", NS,
-               "--api-versions", "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy", "-f", str(values)]
-    result = subprocess.run(command, check=True, capture_output=True, text=True)
-    by_kind = {}
-    for doc in yaml.safe_load_all(result.stdout):
-        if doc:
-            by_kind.setdefault(doc["kind"], []).append(doc)
-    claims = {doc["metadata"]["name"] for doc in by_kind["PersistentVolumeClaim"]}
-    assert claims == {"workspace-openclaw", "saw-gate-openclaw", "saw-audit-openclaw"}
-    secret = by_kind["ExternalSecret"][0]["spec"]
+def test_workspace_keeps_raw_vault_key_and_uses_projected_owner(objects):
+    claims = {name for kind, name in objects if kind == "PersistentVolumeClaim"}
+    assert claims == {f"{GW}-reconciler-state"} | {
+        f"{prefix}-{slot}" for slot in ("cuda", "notebook") for prefix in ("workspace", "saw-gate", "saw-audit")}
+    secret = objects["ExternalSecret", "inference"]["spec"]
     assert secret["target"]["name"] == "inference"
-    assert secret["data"] == [{"secretKey": "api-key", "remoteRef": {
-        "key": "secret/data/hub/saw-pilot/inference", "property": "api-key"}}]
-    prep = next(doc for doc in by_kind["Job"] if doc["metadata"]["name"].startswith("saw-gate-preparation-"))
-    prep_wave = prep["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]
-    assert prep_wave == "2"
-    assert all(doc["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == prep_wave
-               for doc in by_kind["PersistentVolumeClaim"])
-    assert prep["spec"]["template"]["spec"]["containers"][0]["env"] == [{
-        "name": "SAW_OWNER_SUBJECT", "valueFrom": {"configMapKeyRef": {"name": "saw-owner-subject", "key": "subject"}},
-    }]
-    policy = next(doc for doc in by_kind["NetworkPolicy"] if doc["metadata"]["name"] == "default-deny")
-    assert policy["spec"] == {"podSelector": {}, "policyTypes": ["Ingress", "Egress"], "ingress": [], "egress": []}
-    for setting in ("confidential", "auditReceipts"):
-        rejected = subprocess.run(command + ["--set", f"workspace.{setting}=true"],
-                                  capture_output=True, text=True)
-        assert rejected.returncode != 0
-        assert "ordinary runtime and local audit" in rejected.stderr
+    assert secret["data"] == [{"secretKey": "api_key", "remoteRef": {
+        "key": "secret/data/hub/saw-pilot/inference", "property": "api_key"}}]
+    prep_jobs = [doc for (kind, name), doc in objects.items() if kind == "Job" and name.startswith("gate-")]
+    assert len(prep_jobs) == 2
+    for prep in prep_jobs:
+        assert prep["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
+        assert prep["spec"]["template"]["spec"]["containers"][0]["env"] == [{
+            "name": "SAW_OWNER_SUBJECT", "valueFrom": {"configMapKeyRef": {"name": "saw-owner-subject", "key": "subject"}},
+        }]
+    for name in claims - {f"{GW}-reconciler-state"}:
+        claim = objects["PersistentVolumeClaim", name]
+        assert claim["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
+    assert objects["NetworkPolicy", "default-deny"]["spec"] == {
+        "podSelector": {}, "policyTypes": ["Ingress", "Egress"], "ingress": [], "egress": []}
+
+
+@pytest.mark.parametrize("setting", ["confidential", "auditReceipts"])
+def test_unsupported_workspace_modes_fail_closed(companion_command, setting):
+    rejected = subprocess.run(companion_command + ["--set", f"workspace.{setting}=true"],
+                              capture_output=True, text=True)
+    assert rejected.returncode != 0
+    assert "ordinary runtime and local audit" in rejected.stderr

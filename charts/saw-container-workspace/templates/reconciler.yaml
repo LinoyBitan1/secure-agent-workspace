@@ -1,5 +1,4 @@
 {{- $input := .Values.reconciler | default dict -}}
-{{- if $input.enabled -}}
 {{- $gateway := include "saw-container-workspace.gateway" . -}}
 {{- $ns := .Release.Namespace -}}
 {{- if ne $gateway (printf "%s-gateway" $ns) -}}
@@ -117,4 +116,3 @@ spec:
         {{- range $modelClaims }}
         - {name: {{ . }}, persistentVolumeClaim: {claimName: {{ . }}}}
         {{- end }}
-{{- end }}

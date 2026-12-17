@@ -23,10 +23,8 @@ rules:
     resources: [secrets]
     verbs: [get]
     resourceNames: [{{ $gateway }}-ca-signing, {{ $gateway }}-client-trust, {{ $gateway }}-reconciler-tls, {{ $gateway }}-public-ca]
-  {{- if .Values.workspace.enabled }}
   - {apiGroups: [""], resources: [configmaps], verbs: [create]}
   - {apiGroups: [""], resources: [configmaps], verbs: [get], resourceNames: [{{ $gateway }}-apf-jwt-public]}
-  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

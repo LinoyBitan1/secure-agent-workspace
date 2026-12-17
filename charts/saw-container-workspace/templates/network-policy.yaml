@@ -9,7 +9,6 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress: []
   egress: []
-{{- if .Values.workspace.enabled }}
 {{- $gateway := include "saw-container-workspace.gateway" . -}}
 {{- $ns := .Release.Namespace -}}
 {{- $network := .Values.network -}}
@@ -144,5 +143,4 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ $ns }}}}
           podSelector: {matchLabels: {app.kubernetes.io/name: openshell, app.kubernetes.io/instance: {{ $gateway }}}}
       ports: [{protocol: TCP, port: 18081}]
-{{- end }}
 {{- end }}

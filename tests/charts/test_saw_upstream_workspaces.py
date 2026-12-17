@@ -92,7 +92,9 @@ def test_upstream_runtime_image_defaults_and_can_be_overridden(tmp_path, overrid
     companion = next(app for app in by_kind(docs, "Application") if app["metadata"]["name"] == "saw-pilot")
     values = {source["path"]: source["helm"]["valuesObject"] for source in companion["spec"]["sources"]}
     expected = override or default
-
+    companion_values = values["charts/saw-container-workspace"]
+    assert "enabled" not in companion_values["workspace"]
+    assert "enabled" not in companion_values["reconciler"]
 
     assert values["charts/saw-container-workspace"]["reconciler"]["image"] == expected
     assert values["charts/saw-container-workspace"]["bootstrapImage"] == expected
