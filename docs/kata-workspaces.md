@@ -125,26 +125,14 @@ adding Kata users. To inspect installation progress, use `oc get kataconfig saw-
 ### Single-node clusters
 
 On a cluster with one schedulable control-plane node, the operator installs
-the Kata runtime on the master pool, and its own `kata` RuntimeClass selects
-the master node. Two settings let Kata workspaces use that node:
+the Kata runtime on the master pool. Configure the `saw-kata` Application
+with `overrides/kata-single-node.example.yaml` as described in its header.
+Then verify `make kata-status` and record the reviewed RuntimeClass digest
+in the shared [placement settings](#deployment-mode-and-placement). The
+RuntimeClass scheduler constraints select the approved node for both Pod roles.
 
-1. Point the `saw-kata` RuntimeClass at the master node: load
-   `overrides/kata-single-node.example.yaml` for the `saw-kata` application
-   (its header shows where). Without it `saw-kata` selects the `kata-oc`
-   worker pool, which the cluster doesn't have, and `make kata-status` says so.
-   For confidential containers use `overrides/confidential-single-node.example.yaml`
-   instead; it also needs Node Feature Discovery's `runtime.kata` label.
-2. Name the node in each Kata user's site, an explicit choice so the
-   preflight never falls back to a control-plane node by itself:
-
-   ```yaml
-   # overrides/saw-users.yaml
-   containerSites:
-     alice:
-       singleNodeKata: {nodeName: <node>}
-   ```
-
-   Without it enrollment fails with `KataWorkersNotReady`.
+For a qualified confidential workspace, see the
+[confidential supervisor guide](confidential-supervisor.md) for its requirements.
 
 Installing the runtime reboots the only node, so the API, Argo CD and Vault
 are unavailable for a while (about 20 minutes on one test cluster). Changing

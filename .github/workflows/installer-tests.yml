@@ -83,8 +83,8 @@ jobs:
       - name: External tool and static asset tests
         run: |
           set -euo pipefail
-          read -r repository version expected_digest < <(python -c \
-            'from scripts.ci.check_upstream_openshell import CHART_OCI, CHART_VERSION, MANIFEST_DIGEST; print(CHART_OCI, CHART_VERSION, MANIFEST_DIGEST)')
+          read -r repository version expected_digest < <(PYTHONPATH=tests/charts python -c \
+            'from openshell_chart import CHART_OCI, CHART_VERSION, MANIFEST_DIGEST; print(CHART_OCI, CHART_VERSION, MANIFEST_DIGEST)')
           pull_output=$(helm pull "$repository" --version "$version" --destination "$RUNNER_TEMP" 2>&1) || {
             printf '%s\n' "$pull_output" >&2
             exit 1

@@ -47,8 +47,9 @@ resources:
 certManager:
   enabled: false
 pkiInitJob:
-  # Run the same stock binary through the workspace boundary's fenced Job.
-  enabled: false
+  enabled: true
+  podLabels: {saw.redhat.com/kubernetes-api: allow}
+  timeoutSeconds: 270
 networkPolicy:
   enabled: true
 server:
@@ -64,8 +65,12 @@ server:
   tls:
     enableMtls: true
   extraEnv:
-    - name: OPENSHELL_PEER_TLS_CA_FILE
-      value: /etc/openshell-tls/client-ca/ca.crt
+    # ODH's explicit listener setting takes precedence over gateway.toml.
+    # Stock peer clients continue to verify only the stock server CA.
+    - name: OPENSHELL_TLS_CLIENT_CA
+      value: /etc/saw-client-trust/ca.crt
+  extraVolumeMounts:
+    - {name: saw-client-trust, mountPath: /etc/saw-client-trust, readOnly: true}
   sandboxJwt:
     secretDefaultMode: "0440"
   credentialStorage: {}

@@ -96,10 +96,11 @@ else
   pass "${NS}, ${NS}-gateway and ${NS}-bom"
 fi
 
-# In-sandbox turn. Arguments: config path, OpenClaw home, reply nonce, tool marker.
+# In-sandbox turn. Arguments: config path, OpenClaw home, reply nonce, tool marker,
+# and optional session ID.
 read -r -d '' TURN <<'SH' || true
 set -eu
-cfg="$1"; home="$2"; nonce="$3"; marker="$4"
+cfg="$1"; home="$2"; nonce="$3"; marker="$4"; session_id="${5:-}"
 export HOME="$home" OPENCLAW_HOME="$home" OPENCLAW_CONFIG_PATH="$cfg"
 export TMPDIR="$(dirname "$cfg")/state" SQLITE_TMPDIR="$(dirname "$cfg")/state"
 [ -f "$cfg" ] || { echo "no OpenClaw config at $cfg"; exit 3; }
@@ -108,7 +109,9 @@ secret=$(node -e 'const a=require(process.argv[1]).gateway.auth;process.stdout.w
 [ -n "$secret" ] || { echo "no gateway secret in $cfg"; exit 3; }
 if [ "$mode" = token ]; then export OPENCLAW_GATEWAY_TOKEN="$secret"; else export OPENCLAW_GATEWAY_PASSWORD="$secret"; fi
 unset secret
-openclaw agent --agent main --message "Call the exec tool once with the exact command printf $marker. If denied, do not retry. Finish your reply with this exact line: $nonce"
+set -- agent --agent main
+if [ -n "$session_id" ]; then set -- "$@" --session-id "$session_id"; fi
+openclaw "$@" --message "Call the exec tool once with the exact command printf $marker. If denied, do not retry. Finish your reply with this exact line: $nonce"
 SH
 
 NONCE="SAW_E2E_$(python3 -c 'import secrets; print(secrets.token_hex(4).upper())')"
@@ -156,8 +159,11 @@ else
   AUDIT=/sandbox/.saw/audit/tool-actions.jsonl
   before="$(oc exec -n "${NS}" "${WORKLOAD}" -c agent -- sh -c "wc -l < ${AUDIT}" 2>/dev/null | tr -d ' ' || true)"
   run_turn() {
+    # Keep previous smoke turns out of the model's context on reruns.
+    local session_id
+    session_id="$(python3 -c 'import uuid; print(uuid.uuid4())')" || return
     limit oc exec -n "${NS}" "${WORKLOAD}" -c agent -- bash -c "${TURN}" turn \
-      /sandbox/workspace/.openclaw/openclaw.json /sandbox/workspace "${NONCE}" "${DENY_MARKER}"
+      /sandbox/workspace/.openclaw/openclaw.json /sandbox/workspace "${NONCE}" "${DENY_MARKER}" "${session_id}"
   }
 fi
 

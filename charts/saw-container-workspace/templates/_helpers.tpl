@@ -24,9 +24,14 @@
 {{- end -}}
 
 {{- define "saw-container-workspace.certgenArgs" -}}
-{{- $args := list "generate-certs" "--output-dir=/pki/certgen" -}}
-{{- range (include "saw-container-workspace.pkiArgs" . | fromJsonArray | rest | rest) -}}
-{{- $args = append $args (printf "--server-san=%s" .) -}}
+{{- $gateway := include "saw-container-workspace.gateway" . -}}
+{{- $dns := printf "%s.%s.svc" $gateway .Release.Namespace -}}
+{{- $args := list "generate-certs" (printf "--server-secret-name=%s-server-tls" $gateway)
+      (printf "--client-secret-name=%s-peer-tls" $gateway) (printf "--jwt-secret-name=%s-jwt" $gateway) -}}
+{{- range list $gateway $dns (printf "%s.cluster.local" $dns) "localhost" (printf "%s.localhost" $gateway)
+      (printf "*.%s.localhost" $gateway) "host.docker.internal" "host.containers.internal" "127.0.0.1"
+      (printf "%s.%s" $gateway $.Release.Namespace) $.Values.routeHost -}}
+{{- if . -}}{{- $args = append $args (printf "--server-san=%s" .) -}}{{- end -}}
 {{- end -}}
 {{- $args | toJson -}}
 {{- end -}}

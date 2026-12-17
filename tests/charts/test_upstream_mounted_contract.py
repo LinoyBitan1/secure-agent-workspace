@@ -1,14 +1,13 @@
 """Compile the actual GitOps inputs without cluster access."""
 import copy
 import json
-import os
-from pathlib import Path
 import sys
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
+from openshell_chart import SANDBOX_API, pinned_archive, render_source
 from test_saw_users_chart import ROOT, docs_from, helm
 
 sys.path.insert(0, str(ROOT))
@@ -16,7 +15,6 @@ sys.path.insert(0, str(ROOT / "kubernetes-runtime"))
 from saw_kubernetes.mounted_reconciler import MountedController
 from saw_kubernetes.compiler import digest
 from saw_kubernetes.core import shared
-from scripts.ci import check_upstream_openshell as pin
 
 pytestmark = pytest.mark.ci_external
 
@@ -73,14 +71,10 @@ def test_gitops_companion_config_compiles_shipped_bom(tmp_path, mode):
     assert gateway_values["server"]["oidc"]["caConfigMapName"] == "saw-pilot-gateway-oidc-ca"
     assert gateway_values["upstreamProxy"]["caBundle"] == {
         "configMapName": "saw-pilot-gateway-proxy-ca", "key": "proxy-ca.crt"}
-    if archive := os.environ.get("SAW_UPSTREAM_OPENSHELL_CHART"):
-        scratch = tmp_path / "upstream-chart"
-        scratch.mkdir()
-        chart = pin.stage_chart(Path(archive), scratch)
-        gateway_file = tmp_path / "gateway-values.json"
-        gateway_file.write_text(json.dumps(gateway_values))
-        gateway_docs = docs_from(helm("template", "saw-pilot-gateway", str(chart), "-n", namespace,
-                                       "-f", str(gateway_file), "--api-versions", "agents.x-k8s.io/v1beta1/Sandbox"))
+    if archive := pinned_archive():
+        gateway_docs = docs_from(render_source(apps[namespace + "-gateway"]["source"], namespace,
+                                               tmp_path / "gateway-values.json", chart=archive,
+                                               api_versions=(SANDBOX_API,)))
         statefulset = next(doc for doc in gateway_docs if doc["kind"] == "StatefulSet")
         assert statefulset["spec"]["volumeClaimTemplates"][0]["spec"]["storageClassName"] == "gateway-data"
         trust = {vol["configMap"]["name"]: vol["configMap"]
