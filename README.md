@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/6858c0b1-239a-4a6a-b0e4-5872796dcc32
     - [VM workspace](#vm-workspace)
     - [Container workspace](#container-workspace)
     - [Kata workspace](#kata-workspace)
-    - [Remove a user or start over](#remove-a-user-or-start-over)
+    - [Stop or remove a workspace](#stop-or-remove-a-workspace)
   - [Use your workspace](#use-your-workspace)
   - [Inference providers](#inference-providers)
     - [Supported inference providers](#supported-inference-providers)
@@ -104,8 +104,8 @@ More detail: [deployment guide](docs/deployment-guide.md),
   endpoint.
 - Kata workspaces also need OpenShift sandboxed containers
   ([Kata guide](docs/kata-workspaces.md)).
-  The pattern installs its operator; Kata registration requires its installed
-  CSV to be `Succeeded`, in addition to runtime and worker readiness.
+  The pattern installs its operator. Verify that its CSV is `Succeeded`
+  and the runtime and workers are ready before creating Kata workspaces.
 - Optional Red Hat build of Trustee installation is controlled by
   `global.confidential.enabled` ([Trustee setup](docs/trustee.md)). It defaults
   to false and does not activate confidential workspaces by itself.
@@ -209,9 +209,8 @@ refused API calls, network decisions) to an OpenTelemetry collector the pattern
 installs in `openshell-agents`. Its log shows them
 (`oc -n openshell-agents logs deploy/saw-ocsf-collector`); point it at your
 SIEM in `charts/saw-telemetry/values.yaml`. The agent's tool gate also keeps a
-log of tool calls in the workspace. For signed, fail-closed receipts with
-history kept outside the workspace, see
-[Audit receipts](docs/container-installation.md#audit-receipts) (advanced).
+log of tool calls in the workspace. Signed receipts and externally retained
+audit history use the [earlier qualified chart](docs/container-installation.md#audit-receipts).
 
 1. Create the Keycloak account. The platform resolves its verified subject
    from the workspace name.
@@ -299,16 +298,15 @@ virtualization).
 
 Details: [Kata workspaces](docs/kata-workspaces.md).
 
-### Remove a user or start over
+### Stop or remove a workspace
 
-- **Remove:** delete the entry and push. Container and Kata workspaces are
-  removed with it (with audit receipts, their history namespace is kept). A VM entry only
-  removes its Argo CD applications and leaves the VM running. To delete the VM
-  too, first set `pruneOnRemove: true` on the entry and push, then remove the
-  entry.
-- **Start over (container and Kata):** remove the entry and push. Wait until
-  Argo CD has deleted `saw-<name>`, then add the entry back with a higher
-  `generation:` (for example `generation: 2`) and push.
+- **Stop or start:** set `desiredState: Stopped` or `desiredState: Running`
+  in the Container or Kata user entry and push. Use the workspace actions
+  in Developer Hub for self-service workspaces.
+- **Remove:** delete the entry and push. Argo prunes Container and Kata
+  workspace resources by default. Removing a VM entry leaves its VM running.
+  To delete the VM too, first set `pruneOnRemove: true` on the entry and push,
+  then remove the entry.
 - **Self-service:** users can create and delete their own workspaces in Red Hat
   Developer Hub. See the [Developer Hub user guide](docs/rhdh-user-guide.md)
   and [self-service portal](docs/self-service-portal.md).
