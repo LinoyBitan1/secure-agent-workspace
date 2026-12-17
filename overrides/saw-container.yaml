@@ -92,7 +92,7 @@ openshellWorkspace:
           ui: true
           image: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
     custom-inference:
-      customInferenceURL: ""
+      customInferenceURL: "https://integrate.api.nvidia.com/v1"
       slots:
         default/notebook:
           base: notebook
