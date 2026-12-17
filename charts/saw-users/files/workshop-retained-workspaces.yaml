@@ -1,0 +1,1291 @@
+jira7247c:
+- apiVersion: v1
+  kind: Namespace
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-8'
+    labels:
+      argocd.argoproj.io/managed-by: vp-gitops
+      openshell.pattern/owner: jira7247c
+      pod-security.kubernetes.io/enforce: restricted
+      saw.redhat.com/runtime-owner: saw-jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-jira7247c
+- apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-7'
+    labels:
+      openshell.pattern/owner: jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-intake-deny
+    namespace: saw-jira7247c
+  spec:
+    egress: []
+    ingress: []
+    podSelector: {}
+    policyTypes:
+    - Ingress
+    - Egress
+- apiVersion: v1
+  data:
+    workspace.json: '{"desiredState":"Stopped","profile":"data-science","restartGeneration":1,"schemaVersion":1}'
+  kind: ConfigMap
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-7'
+    labels:
+      openshell.pattern/owner: jira7247c
+      saw.redhat.com/runtime-owner: saw-jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-workspace-desired
+    namespace: saw-jira7247c
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-jira7247c
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247c
+    project: saw-upstream
+    sources:
+    - helm:
+        releaseName: saw-jira7247c
+        valuesObject:
+          bootstrapImage: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+          certgenImage: quay.io/opendatahub/odh-openshell-gateway@sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717
+          gatewayRelease: saw-jira7247c-gateway
+          network:
+            api:
+              port: 6443
+              priority: 50
+              to:
+              - nodes:
+                  matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+            gateway:
+              egress:
+              - ports:
+                - port: 18081
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: governance-interceptor
+              - ports:
+                - port: 443
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshift-ingress
+                - ipBlock:
+                    cidr: 10.10.10.101/32
+              - ports:
+                - port: 4317
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/component: opentelemetry-collector
+                      app.kubernetes.io/name: saw-ocsf-collector
+            governanceNamespace: openshell-agents
+          ownerResolver:
+            issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+            namespace: saw-keycloak
+            serviceAccount: saw-owner-resolver
+          reconciler:
+            allowedImages:
+              cuda-dev/cuda-sandbox:
+              - ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              default/notebook:
+              - ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+            approvedProfiles:
+            - data-science
+            compiler:
+              bindings:
+                cuda-dev/cuda-sandbox:
+                  browser:
+                    origin: https://ui-4f25011248ad03f7.apps.cluster-7kfpc.dyn.redhatworkshops.io
+                    ownerLogin: jira7247c
+                  toolGate:
+                    audit:
+                      claimName: saw-audit-cuda
+                      readOnly: false
+                    localAudit: true
+                    modelSelector: true
+                    ownerLogin: jira7247c
+                    trusted:
+                      claimName: saw-gate-cuda
+                      readOnly: true
+                  workspace:
+                    claimName: workspace-cuda
+                    readOnly: false
+                default/notebook:
+                  browser:
+                    origin: https://ui-24ee6bdf0b9ce103.apps.cluster-7kfpc.dyn.redhatworkshops.io
+                    ownerLogin: jira7247c
+                  toolGate:
+                    audit:
+                      claimName: saw-audit-notebook
+                      readOnly: false
+                    harness:
+                      digest: sha256:d4ec9daaf232b0ac5256f6f3e196f908eda2a47b5cc5914ec9d2174f0e084f01
+                      name: ds-default
+                    localAudit: true
+                    modelSelector: true
+                    ownerLogin: jira7247c
+                    trusted:
+                      claimName: saw-gate-notebook
+                      readOnly: true
+                  workspace:
+                    claimName: workspace-notebook
+                    readOnly: false
+              credentialBindings:
+              - key: api_key
+                secret: inference
+                type: nvidia
+              - key: api_key
+                secret: inference
+                type: build
+              gatewayVersion: 0.1.10-rhaiv.0
+              mode: container
+            enabled: true
+            image: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+            modelInputKeys:
+            - inference.cuda_model
+            - inference.model
+            ownerIssuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+            relaySlots:
+            - cuda-dev/cuda-sandbox
+            - default/notebook
+          routeHost: ''
+          trustConfigMaps: {}
+          workspace:
+            credentialBindings:
+            - key: api_key
+              secret: inference
+              type: nvidia
+            - key: api_key
+              secret: inference
+              type: build
+            enabled: true
+            mode: container
+            secretStore: vault-backend
+            sharedStorageClass: saw-shared
+            slots:
+              cuda-dev/cuda-sandbox:
+                base: cuda
+                image: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+                modelSelector: true
+                ui: true
+              default/notebook:
+                base: notebook
+                harness:
+                  digest: sha256:d4ec9daaf232b0ac5256f6f3e196f908eda2a47b5cc5914ec9d2174f0e084f01
+                  name: ds-default
+                image: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+                modelSelector: true
+                ui: true
+            vaultPrefix: secret/data/hub/saw-jira7247c
+      path: charts/saw-container-workspace
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: saw-jira7247c-gateway
+        valuesObject:
+          agentTraceEndpoint: ''
+          enabled: true
+          gatewayId: saw-jira7247c-gateway
+          gatewayServiceAccount: saw-jira7247c-gateway
+          mode: container
+          network:
+            egress:
+            - name: dns
+              ports:
+              - portNumber:
+                  port: 53
+                  protocol: UDP
+              - portNumber:
+                  port: 53
+                  protocol: TCP
+              - portNumber:
+                  port: 5353
+                  protocol: UDP
+              - portNumber:
+                  port: 5353
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshift-dns
+                  podSelector:
+                    matchLabels:
+                      dns.operator.openshift.io/daemonset-dns: default
+            - name: gateway
+              ports:
+              - portNumber:
+                  port: 8080
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: saw-jira7247c
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: saw-jira7247c-gateway
+                      app.kubernetes.io/name: openshell
+            - name: workload-boundary
+              ports:
+              - portNumber:
+                  port: 5500
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: saw-jira7247c
+                  podSelector:
+                    matchLabels:
+                      openshell.ai/boundary-role: workload
+                      openshell.ai/gateway-id: saw-jira7247c-gateway
+            - name: ocsf-collector
+              ports:
+              - portNumber:
+                  port: 4317
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/component: opentelemetry-collector
+                      app.kubernetes.io/name: saw-ocsf-collector
+            priority: 51
+            publicHTTPS: true
+          ocsfEndpoint: http://saw-ocsf-collector.openshell-agents.svc:4317
+          preparationImage: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+          runtimeImage: ghcr.io/validatedpatterns-sandbox/saw-openshell-sandbox@sha256:f99ab2e47d67782f35890851ee66748855d7db3dc4e2f5874ace3054f8ef3305
+          sandboxServiceAccount: saw-jira7247c-gateway-sandbox
+          serverTLSSecret: saw-jira7247c-gateway-peer-tls
+          sharedNamespace: true
+          slots:
+            cuda-dev--cuda-sandbox:
+              base: cuda
+              dataMounts: []
+              image: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              relayID: 4f25011248ad03f7
+            default--notebook:
+              base: notebook
+              dataMounts: []
+              image: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+              relayID: 24ee6bdf0b9ce103
+          supervisorCommand:
+          - /openshell-supervisor
+          - --backend-descriptor-file
+          - /.openshell/supervisor/runtime-descriptor.json
+          - --auth-bundle-file
+          - /.openshell/supervisor/auth.json
+          - --workdir
+          - /sandbox
+          - --health-socket-path
+          - /run/openshell/health.sock
+          - --health-port
+          - '5501'
+          supervisorImage: quay.io/opendatahub/odh-openshell-supervisor@sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc
+          supervisorRuntimeClassName: ''
+          targetNamespace: saw-jira7247c
+          workloadRuntimeClassName: ''
+      path: charts/saw-runtime-policies
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: ui-4f25011248ad03f7
+        valuesObject:
+          clientID: saw-relay-4f25011248ad03f7
+          egress:
+          - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+            - port: 5353
+              protocol: UDP
+            - port: 5353
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-dns
+              podSelector:
+                matchLabels:
+                  dns.operator.openshift.io/daemonset-dns: default
+          - ports:
+            - port: 443
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-ingress
+            - ipBlock:
+                cidr: 10.10.10.101/32
+          enabled: true
+          gateway: saw-jira7247c-gateway
+          gatewayEndpoint: https://saw-jira7247c-gateway.saw-jira7247c.svc.cluster.local:8080
+          host: ui-4f25011248ad03f7.apps.cluster-7kfpc.dyn.redhatworkshops.io
+          issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+          keycloakNamespace: saw-keycloak
+          keycloakProvisionerSecret: saw-relay-provisioner
+          sandbox: cuda-sandbox
+          workspace: cuda-dev
+      path: charts/saw-workspace-relay
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: ui-24ee6bdf0b9ce103
+        valuesObject:
+          clientID: saw-relay-24ee6bdf0b9ce103
+          egress:
+          - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+            - port: 5353
+              protocol: UDP
+            - port: 5353
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-dns
+              podSelector:
+                matchLabels:
+                  dns.operator.openshift.io/daemonset-dns: default
+          - ports:
+            - port: 443
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-ingress
+            - ipBlock:
+                cidr: 10.10.10.101/32
+          enabled: true
+          gateway: saw-jira7247c-gateway
+          gatewayEndpoint: https://saw-jira7247c-gateway.saw-jira7247c.svc.cluster.local:8080
+          host: ui-24ee6bdf0b9ce103.apps.cluster-7kfpc.dyn.redhatworkshops.io
+          issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+          keycloakNamespace: saw-keycloak
+          keycloakProvisionerSecret: saw-relay-provisioner
+          sandbox: notebook
+          workspace: default
+      path: charts/saw-workspace-relay
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/compare-options: ServerSideDiff=true
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-jira7247c-gateway
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247c
+    project: saw-upstream
+    source:
+      helm:
+        parameters:
+        - name: podSecurityContext.fsGroup
+          value: 'null'
+        - name: securityContext.runAsUser
+          value: 'null'
+        releaseName: saw-jira7247c-gateway
+        valuesObject:
+          certManager:
+            enabled: false
+          fullnameOverride: saw-jira7247c-gateway
+          gateway:
+            image:
+              digest: sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717
+              registry: quay.io
+              repository: opendatahub/odh-openshell-gateway
+          gatewayConfig:
+            openshell.drivers.kubernetes:
+              workspace_mode: shared
+            openshell.drivers.kubernetes.sandbox_runtime:
+              boundary_port: 5500
+            openshell.gateway:
+              provider_profile_sources:
+              - name: governance
+                type: interceptor
+            openshell.gateway.interceptors:
+            - allow_insecure_transport: true
+              binding_policy: allowlist
+              bindings:
+              - phases:
+                - modify_operation
+                - validate
+                rpc: openshell.v1.OpenShell/CreateSandbox
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/CreateProvider
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/UpdateConfig
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/SubmitPolicyAnalysis
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/ImportProviderProfiles
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/UpdateProviderProfiles
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/DeleteProviderProfile
+              failure_policy: fail_closed
+              grpc_endpoint: http://governance-interceptor.openshell-agents.svc:18081
+              name: governance
+              timeout: 500ms
+            openshell.gateway.mtls_auth:
+              enabled: false
+              operator_enabled: true
+            openshell.gateway.otlp.ocsf:
+              enabled: true
+              endpoint: http://saw-ocsf-collector.openshell-agents.svc:4317
+          networkPolicy:
+            enabled: true
+          pkiInitJob:
+            enabled: false
+          podLabels:
+            saw.redhat.com/kubernetes-api: allow
+          podSecurityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          rbac:
+            clusterScoped:
+              create: false
+            create: true
+          replicaCount: 1
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          sandbox:
+            image:
+              digest: sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              pullPolicy: IfNotPresent
+              repository: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox
+          sandboxRuntime:
+            image:
+              digest: sha256:f99ab2e47d67782f35890851ee66748855d7db3dc4e2f5874ace3054f8ef3305
+              registry: ghcr.io
+              repository: validatedpatterns-sandbox/saw-openshell-sandbox
+          sandboxServiceAccount:
+            create: false
+            name: saw-jira7247c-gateway-sandbox
+          server:
+            auth:
+              allowUnauthenticatedUsers: false
+            credentialStorage:
+              existingSecret: saw-jira7247c-gateway-kek
+            dataStorageSize: 1Gi
+            drivers:
+              kubernetes:
+                allowDriverConfig: true
+                resourceAdmission:
+                  enabled: true
+                  requiredLabels:
+                    openshell.ai/sandbox-attachable: 'true'
+                    openshell.ai/sandbox-attachable-workspace: ${workspace}
+            enableLoopbackServiceHttp: false
+            enableWebsocketTunnel: true
+            extraEnv:
+            - name: OPENSHELL_PEER_TLS_CA_FILE
+              value: /etc/openshell-tls/client-ca/ca.crt
+            oidc:
+              adminRole: openshell-admin
+              audience: openshell-cli
+              caConfigMapName: ''
+              issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+              rolesClaim: realm_access.roles
+              userRole: openshell-user
+            policyValidationFailureMode: fail_closed
+            sandboxJwt:
+              secretDefaultMode: '0440'
+              signingSecretName: saw-jira7247c-gateway-jwt
+            telemetryEnabled: false
+            tls:
+              certSecretName: saw-jira7247c-gateway-server-tls
+              clientCaSecretName: saw-jira7247c-gateway-public-ca
+              clientTlsSecretName: saw-jira7247c-gateway-peer-tls
+              enableMtls: true
+            workspaceDefaultStorageSize: 10Gi
+          serviceAccount:
+            create: true
+            name: saw-jira7247c-gateway
+          supervisor:
+            image:
+              digest: sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc
+              registry: quay.io
+              repository: opendatahub/odh-openshell-supervisor
+          workload:
+            kind: statefulset
+      path: .
+      repoURL: oci://quay.io/ai-openshell/charts/openshell
+      targetRevision: sha256:b54e51396fbbbb1ef00b9272590a261c62455ea880ce6f6c0f4c15dbcb3afd94
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247c
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: container
+    name: saw-jira7247c-bom
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247c
+    project: saw-upstream
+    source:
+      helm:
+        releaseName: saw-jira7247c-bom
+        valuesObject:
+          harnessEnabled: true
+          imageOverrides:
+            cuda-sandbox: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+            notebook: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+          profiles:
+          - data-science
+          webSearch:
+            enabled: false
+      path: charts/saw-bom
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true
+jira7247k:
+- apiVersion: v1
+  kind: Namespace
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-8'
+    labels:
+      argocd.argoproj.io/managed-by: vp-gitops
+      openshell.pattern/owner: jira7247k
+      pod-security.kubernetes.io/enforce: restricted
+      saw.redhat.com/runtime-owner: saw-jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-jira7247k
+- apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-7'
+    labels:
+      openshell.pattern/owner: jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-intake-deny
+    namespace: saw-jira7247k
+  spec:
+    egress: []
+    ingress: []
+    podSelector: {}
+    policyTypes:
+    - Ingress
+    - Egress
+- apiVersion: v1
+  data:
+    workspace.json: '{"desiredState":"Stopped","profile":"data-science","restartGeneration":1,"schemaVersion":1}'
+  kind: ConfigMap
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-options: PruneLast=true
+      argocd.argoproj.io/sync-wave: '-7'
+    labels:
+      openshell.pattern/owner: jira7247k
+      saw.redhat.com/runtime-owner: saw-jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-workspace-desired
+    namespace: saw-jira7247k
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-jira7247k
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247k
+    project: saw-upstream
+    sources:
+    - helm:
+        releaseName: saw-jira7247k
+        valuesObject:
+          bootstrapImage: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+          certgenImage: quay.io/opendatahub/odh-openshell-gateway@sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717
+          gatewayRelease: saw-jira7247k-gateway
+          network:
+            api:
+              port: 6443
+              priority: 50
+              to:
+              - nodes:
+                  matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+            gateway:
+              egress:
+              - ports:
+                - port: 18081
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: governance-interceptor
+              - ports:
+                - port: 443
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshift-ingress
+                - ipBlock:
+                    cidr: 10.10.10.101/32
+              - ports:
+                - port: 4317
+                  protocol: TCP
+                to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/component: opentelemetry-collector
+                      app.kubernetes.io/name: saw-ocsf-collector
+            governanceNamespace: openshell-agents
+          ownerResolver:
+            issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+            namespace: saw-keycloak
+            serviceAccount: saw-owner-resolver
+          reconciler:
+            allowedImages:
+              cuda-dev/cuda-sandbox:
+              - ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              default/notebook:
+              - ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+            approvedProfiles:
+            - data-science
+            compiler:
+              bindings:
+                cuda-dev/cuda-sandbox:
+                  browser:
+                    origin: https://ui-f944c5cb27c6a88a.apps.cluster-7kfpc.dyn.redhatworkshops.io
+                    ownerLogin: jira7247k
+                  toolGate:
+                    audit:
+                      claimName: saw-audit-cuda
+                      readOnly: false
+                    localAudit: true
+                    modelSelector: true
+                    ownerLogin: jira7247k
+                    trusted:
+                      claimName: saw-gate-cuda
+                      readOnly: true
+                  workspace:
+                    claimName: workspace-cuda
+                    readOnly: false
+                default/notebook:
+                  browser:
+                    origin: https://ui-d5a334afa3ded34e.apps.cluster-7kfpc.dyn.redhatworkshops.io
+                    ownerLogin: jira7247k
+                  toolGate:
+                    audit:
+                      claimName: saw-audit-notebook
+                      readOnly: false
+                    harness:
+                      digest: sha256:d4ec9daaf232b0ac5256f6f3e196f908eda2a47b5cc5914ec9d2174f0e084f01
+                      name: ds-default
+                    localAudit: true
+                    modelSelector: true
+                    ownerLogin: jira7247k
+                    trusted:
+                      claimName: saw-gate-notebook
+                      readOnly: true
+                  workspace:
+                    claimName: workspace-notebook
+                    readOnly: false
+              credentialBindings:
+              - key: api_key
+                secret: inference
+                type: nvidia
+              - key: api_key
+                secret: inference
+                type: build
+              gatewayVersion: 0.1.10-rhaiv.0
+              mode: kata
+              workloadRuntimeClassDigest: 518a09375e907a9758e20179aec8c02bbebca7d5c0bd03dda783e680fefd6464
+            enabled: true
+            image: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+            modelInputKeys:
+            - inference.cuda_model
+            - inference.model
+            ownerIssuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+            relaySlots:
+            - cuda-dev/cuda-sandbox
+            - default/notebook
+          routeHost: ''
+          trustConfigMaps: {}
+          workspace:
+            credentialBindings:
+            - key: api_key
+              secret: inference
+              type: nvidia
+            - key: api_key
+              secret: inference
+              type: build
+            enabled: true
+            mode: kata
+            secretStore: vault-backend
+            sharedStorageClass: saw-shared
+            slots:
+              cuda-dev/cuda-sandbox:
+                base: cuda
+                image: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+                modelSelector: true
+                ui: true
+              default/notebook:
+                base: notebook
+                harness:
+                  digest: sha256:d4ec9daaf232b0ac5256f6f3e196f908eda2a47b5cc5914ec9d2174f0e084f01
+                  name: ds-default
+                image: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+                modelSelector: true
+                ui: true
+            vaultPrefix: secret/data/hub/saw-jira7247k
+      path: charts/saw-container-workspace
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: saw-jira7247k-gateway
+        valuesObject:
+          agentTraceEndpoint: ''
+          enabled: true
+          gatewayId: saw-jira7247k-gateway
+          gatewayServiceAccount: saw-jira7247k-gateway
+          mode: kata
+          network:
+            egress:
+            - name: dns
+              ports:
+              - portNumber:
+                  port: 53
+                  protocol: UDP
+              - portNumber:
+                  port: 53
+                  protocol: TCP
+              - portNumber:
+                  port: 5353
+                  protocol: UDP
+              - portNumber:
+                  port: 5353
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshift-dns
+                  podSelector:
+                    matchLabels:
+                      dns.operator.openshift.io/daemonset-dns: default
+            - name: gateway
+              ports:
+              - portNumber:
+                  port: 8080
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: saw-jira7247k
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/instance: saw-jira7247k-gateway
+                      app.kubernetes.io/name: openshell
+            - name: workload-boundary
+              ports:
+              - portNumber:
+                  port: 5500
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: saw-jira7247k
+                  podSelector:
+                    matchLabels:
+                      openshell.ai/boundary-role: workload
+                      openshell.ai/gateway-id: saw-jira7247k-gateway
+            - name: ocsf-collector
+              ports:
+              - portNumber:
+                  port: 4317
+                  protocol: TCP
+              to:
+              - pods:
+                  namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: openshell-agents
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/component: opentelemetry-collector
+                      app.kubernetes.io/name: saw-ocsf-collector
+            priority: 51
+            publicHTTPS: true
+          ocsfEndpoint: http://saw-ocsf-collector.openshell-agents.svc:4317
+          preparationImage: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:7e6ce2624eaee20126872403a974e8e3f54ab337cd243e8a1e8fab4b2b253127
+          runtimeImage: ghcr.io/validatedpatterns-sandbox/saw-openshell-sandbox@sha256:f99ab2e47d67782f35890851ee66748855d7db3dc4e2f5874ace3054f8ef3305
+          sandboxServiceAccount: saw-jira7247k-gateway-sandbox
+          serverTLSSecret: saw-jira7247k-gateway-peer-tls
+          sharedNamespace: true
+          slots:
+            cuda-dev--cuda-sandbox:
+              base: cuda
+              dataMounts: []
+              image: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              relayID: f944c5cb27c6a88a
+            default--notebook:
+              base: notebook
+              dataMounts: []
+              image: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+              relayID: d5a334afa3ded34e
+          supervisorCommand:
+          - /openshell-supervisor
+          - --backend-descriptor-file
+          - /.openshell/supervisor/runtime-descriptor.json
+          - --auth-bundle-file
+          - /.openshell/supervisor/auth.json
+          - --workdir
+          - /sandbox
+          - --health-socket-path
+          - /run/openshell/health.sock
+          - --health-port
+          - '5501'
+          supervisorImage: quay.io/opendatahub/odh-openshell-supervisor@sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc
+          supervisorRuntimeClassName: saw-kata
+          targetNamespace: saw-jira7247k
+          workloadRuntimeClassName: saw-kata
+      path: charts/saw-runtime-policies
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: ui-f944c5cb27c6a88a
+        valuesObject:
+          clientID: saw-relay-f944c5cb27c6a88a
+          egress:
+          - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+            - port: 5353
+              protocol: UDP
+            - port: 5353
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-dns
+              podSelector:
+                matchLabels:
+                  dns.operator.openshift.io/daemonset-dns: default
+          - ports:
+            - port: 443
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-ingress
+            - ipBlock:
+                cidr: 10.10.10.101/32
+          enabled: true
+          gateway: saw-jira7247k-gateway
+          gatewayEndpoint: https://saw-jira7247k-gateway.saw-jira7247k.svc.cluster.local:8080
+          host: ui-f944c5cb27c6a88a.apps.cluster-7kfpc.dyn.redhatworkshops.io
+          issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+          keycloakNamespace: saw-keycloak
+          keycloakProvisionerSecret: saw-relay-provisioner
+          sandbox: cuda-sandbox
+          workspace: cuda-dev
+      path: charts/saw-workspace-relay
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    - helm:
+        releaseName: ui-d5a334afa3ded34e
+        valuesObject:
+          clientID: saw-relay-d5a334afa3ded34e
+          egress:
+          - ports:
+            - port: 53
+              protocol: UDP
+            - port: 53
+              protocol: TCP
+            - port: 5353
+              protocol: UDP
+            - port: 5353
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-dns
+              podSelector:
+                matchLabels:
+                  dns.operator.openshift.io/daemonset-dns: default
+          - ports:
+            - port: 443
+              protocol: TCP
+            to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-ingress
+            - ipBlock:
+                cidr: 10.10.10.101/32
+          enabled: true
+          gateway: saw-jira7247k-gateway
+          gatewayEndpoint: https://saw-jira7247k-gateway.saw-jira7247k.svc.cluster.local:8080
+          host: ui-d5a334afa3ded34e.apps.cluster-7kfpc.dyn.redhatworkshops.io
+          issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+          keycloakNamespace: saw-keycloak
+          keycloakProvisionerSecret: saw-relay-provisioner
+          sandbox: notebook
+          workspace: default
+      path: charts/saw-workspace-relay
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/compare-options: ServerSideDiff=true
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-jira7247k-gateway
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247k
+    project: saw-upstream
+    source:
+      helm:
+        parameters:
+        - name: podSecurityContext.fsGroup
+          value: 'null'
+        - name: securityContext.runAsUser
+          value: 'null'
+        releaseName: saw-jira7247k-gateway
+        valuesObject:
+          certManager:
+            enabled: false
+          fullnameOverride: saw-jira7247k-gateway
+          gateway:
+            image:
+              digest: sha256:e4b89770ef55238cc45d9880614eda64b8ab9a76be5e6c81c63a350889eb0717
+              registry: quay.io
+              repository: opendatahub/odh-openshell-gateway
+          gatewayConfig:
+            openshell.drivers.kubernetes:
+              supervisor_runtime_class_name: saw-kata
+              workspace_mode: shared
+            openshell.drivers.kubernetes.sandbox_runtime:
+              boundary_port: 5500
+            openshell.gateway:
+              provider_profile_sources:
+              - name: governance
+                type: interceptor
+            openshell.gateway.interceptors:
+            - allow_insecure_transport: true
+              binding_policy: allowlist
+              bindings:
+              - phases:
+                - modify_operation
+                - validate
+                rpc: openshell.v1.OpenShell/CreateSandbox
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/CreateProvider
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/UpdateConfig
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/SubmitPolicyAnalysis
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/ImportProviderProfiles
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/UpdateProviderProfiles
+              - phases:
+                - validate
+                rpc: openshell.v1.OpenShell/DeleteProviderProfile
+              failure_policy: fail_closed
+              grpc_endpoint: http://governance-interceptor.openshell-agents.svc:18081
+              name: governance
+              timeout: 500ms
+            openshell.gateway.mtls_auth:
+              enabled: false
+              operator_enabled: true
+            openshell.gateway.otlp.ocsf:
+              enabled: true
+              endpoint: http://saw-ocsf-collector.openshell-agents.svc:4317
+          networkPolicy:
+            enabled: true
+          pkiInitJob:
+            enabled: false
+          podLabels:
+            saw.redhat.com/kubernetes-api: allow
+          podSecurityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          rbac:
+            clusterScoped:
+              create: false
+            create: true
+          replicaCount: 1
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 256Mi
+          sandbox:
+            image:
+              digest: sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+              pullPolicy: IfNotPresent
+              repository: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox
+          sandboxRuntime:
+            image:
+              digest: sha256:f99ab2e47d67782f35890851ee66748855d7db3dc4e2f5874ace3054f8ef3305
+              registry: ghcr.io
+              repository: validatedpatterns-sandbox/saw-openshell-sandbox
+          sandboxServiceAccount:
+            create: false
+            name: saw-jira7247k-gateway-sandbox
+          server:
+            auth:
+              allowUnauthenticatedUsers: false
+            credentialStorage:
+              existingSecret: saw-jira7247k-gateway-kek
+            dataStorageSize: 1Gi
+            defaultRuntimeClassName: saw-kata
+            drivers:
+              kubernetes:
+                allowDriverConfig: true
+                resourceAdmission:
+                  enabled: true
+                  requiredLabels:
+                    openshell.ai/sandbox-attachable: 'true'
+                    openshell.ai/sandbox-attachable-workspace: ${workspace}
+            enableLoopbackServiceHttp: false
+            enableWebsocketTunnel: true
+            extraEnv:
+            - name: OPENSHELL_PEER_TLS_CA_FILE
+              value: /etc/openshell-tls/client-ca/ca.crt
+            - name: OPENSHELL_PROVISIONING_REPAIR_WINDOW_SECONDS
+              value: '900'
+            - name: OPENSHELL_RUNTIME_BOOTSTRAP_GRACE_SECONDS
+              value: '900'
+            - name: OPENSHELL_ATTACH_REQUEST_TIMEOUT_SECONDS
+              value: '900'
+            oidc:
+              adminRole: openshell-admin
+              audience: openshell-cli
+              caConfigMapName: ''
+              issuer: https://openshell-keycloak-ingress-saw-keycloak.apps.cluster-7kfpc.dyn.redhatworkshops.io/realms/openshell
+              rolesClaim: realm_access.roles
+              userRole: openshell-user
+            policyValidationFailureMode: fail_closed
+            sandboxJwt:
+              secretDefaultMode: '0440'
+              signingSecretName: saw-jira7247k-gateway-jwt
+            telemetryEnabled: false
+            tls:
+              certSecretName: saw-jira7247k-gateway-server-tls
+              clientCaSecretName: saw-jira7247k-gateway-public-ca
+              clientTlsSecretName: saw-jira7247k-gateway-peer-tls
+              enableMtls: true
+            workspaceDefaultStorageSize: 10Gi
+          serviceAccount:
+            create: true
+            name: saw-jira7247k-gateway
+          supervisor:
+            image:
+              digest: sha256:c2c8e9d3d19a1612074df0f637078064cff45b92d35c74b116a72fb503b3c1bc
+              registry: quay.io
+              repository: opendatahub/odh-openshell-supervisor
+          workload:
+            kind: statefulset
+      path: .
+      repoURL: oci://quay.io/ai-openshell/charts/openshell
+      targetRevision: sha256:b54e51396fbbbb1ef00b9272590a261c62455ea880ce6f6c0f4c15dbcb3afd94
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true
+- apiVersion: argoproj.io/v1alpha1
+  kind: Application
+  metadata:
+    annotations:
+      argocd.argoproj.io/sync-wave: '0'
+    finalizers:
+    - resources-finalizer.argocd.argoproj.io
+    labels:
+      openshell.pattern/owner: jira7247k
+      saw.redhat.com/workspace-backend: upstream
+      saw.redhat.com/workspace-intake: git
+      saw.redhat.com/workspace-mode: kata
+    name: saw-jira7247k-bom
+    namespace: vp-gitops
+  spec:
+    destination:
+      name: in-cluster
+      namespace: saw-jira7247k
+    project: saw-upstream
+    source:
+      helm:
+        releaseName: saw-jira7247k-bom
+        valuesObject:
+          harnessEnabled: true
+          imageOverrides:
+            cuda-sandbox: ghcr.io/validatedpatterns-sandbox/nemoclaw-sandbox@sha256:28457eec59e71eca310cd72fc4b57c71506c3fce4c30f2636a237dca85725dbd
+            notebook: ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686
+          profiles:
+          - data-science
+          webSearch:
+            enabled: false
+      path: charts/saw-bom
+      repoURL: https://github.com/LinoyBitan1/secure-agent-workspace.git
+      targetRevision: 0627d2552cbacca0be32941da29503678930e011
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+      retry:
+        limit: 20
+      syncOptions:
+      - ServerSideApply=true

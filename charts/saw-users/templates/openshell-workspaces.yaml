@@ -1,7 +1,12 @@
 {{- include "saw-users.validate" . -}}
+{{- $frozen := (.Files.Get "files/workshop-retained-workspaces.yaml" | fromYaml) -}}
 {{- range $user := .Values.users }}
 {{- if has (dig "deployment" "mode" "vm" ($user.values | default dict)) (list "container" "kata") }}
-{{- range (include "saw-users.workspaceResources" (dict "root" $ "user" $user) | fromJsonArray) }}
+{{- $resources := index $frozen $user.name }}
+{{- if not $resources }}
+{{- $resources = include "saw-users.workspaceResources" (dict "root" $ "user" $user) | fromJsonArray }}
+{{- end }}
+{{- range $resources }}
 ---
 {{ toYaml . }}
 {{- end }}
