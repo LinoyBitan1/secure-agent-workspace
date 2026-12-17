@@ -1,11 +1,10 @@
 import json
-import os
-from pathlib import Path
 from fnmatch import fnmatchcase
 
 import pytest
 import yaml
 
+from openshell_chart import CHART_OCI, MANIFEST_DIGEST, SANDBOX_API, pinned_archive, render_source
 from test_openshell_rhdh_chart import one, render
 from test_saw_users_chart import ROOT, by_kind, docs_from, helm, render_file
 
@@ -114,9 +113,10 @@ def test_new_workspace_renders_one_namespace_and_exactly_three_owned_apps(tmp_pa
         expected = "ServerSideDiff=true" if application["metadata"]["name"] == "saw-pilot-gateway" else None
         assert compare == expected
     source = applications["saw-pilot-gateway"]["spec"]["source"]
-    assert source["repoURL"] == "oci://quay.io/ai-openshell/charts/openshell"
-    assert source["targetRevision"] == "sha256:b54e51396fbbbb1ef00b9272590a261c62455ea880ce6f6c0f4c15dbcb3afd94"
-    assert source["path"] == "."
+    assert source["repoURL"] == CHART_OCI
+    assert source["targetRevision"] == MANIFEST_DIGEST
+    assert source["path"] == "." and "chart" not in source
+    assert not {"apiVersions", "kubeVersion"}.intersection(source["helm"])
     values = source["helm"]["valuesObject"]
     assert values["server"]["oidc"]["issuer"] == "https://sso.apps.pilot.test/realms/openshell"
     assert values["openshiftRoute"]["host"] == "saw-pilot-gateway.apps.pilot.test"
@@ -161,20 +161,16 @@ def test_generated_app_children_fit_app_project_destinations(tmp_path):
     destinations = {dest["namespace"] for dest in project["spec"]["destinations"]}
     applications = {d["metadata"]["name"]: d["spec"] for d in by_kind(docs, "Application")}
     sources = [*applications["saw-pilot"]["sources"], applications["saw-pilot-bom"]["source"]]
-    archive = os.environ.get("SAW_UPSTREAM_OPENSHELL_CHART")
+    archive = pinned_archive()
     if archive:
         sources.append(applications["saw-pilot-gateway"]["source"])
     namespaces = set()
     for source in sources:
         values = tmp_path / (source["helm"]["releaseName"] + "-values.json")
-        values.write_text(json.dumps(source["helm"]["valuesObject"]))
-        path = ROOT / source["path"] if not source["repoURL"].startswith("oci:") else Path(archive)
-        children = docs_from(helm(
-            "template", source["helm"]["releaseName"], str(path), "-n", "saw-pilot", "-f", str(values),
-            "--api-versions", "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy",
-            "--api-versions", "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy",
-            "--api-versions", "agents.x-k8s.io/v1beta1/Sandbox",
-        ))
+        path = archive if source["repoURL"].startswith("oci:") else None
+        children = docs_from(render_source(source, "saw-pilot", values, chart=path, api_versions=(
+            "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy",
+            "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy", SANDBOX_API)))
         namespaces.update(d["metadata"]["namespace"] for d in children if d["metadata"].get("namespace"))
     assert all(any(fnmatchcase(ns, allowed) for allowed in destinations) for ns in namespaces)
     assert all(any(fnmatchcase(ns, allowed) for allowed in destinations)
