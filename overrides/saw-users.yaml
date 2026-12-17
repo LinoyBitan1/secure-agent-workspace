@@ -32,11 +32,6 @@ users:
       deployment:
         mode: kata
 
-  - name: jira7247gc
-    profiles: [data-science]
-    webSearch: {enabled: false}
-    values:
-      deployment: {mode: container}
   - name: jira7247gk
     profiles: [data-science]
     webSearch: {enabled: false}
