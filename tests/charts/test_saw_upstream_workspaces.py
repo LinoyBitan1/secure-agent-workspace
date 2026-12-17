@@ -82,8 +82,7 @@ def test_workspace_sources_share_relay_ca(tmp_path, issuer_ca, relay_ca):
 def test_upstream_runtime_image_defaults_and_can_be_overridden(tmp_path, override):
     inputs = upstream_config()
     config = inputs["openshellWorkspace"]
-    chart_values = yaml.safe_load((ROOT / "charts/saw-users/values.yaml").read_text())
-    default = chart_values["openshellWorkspace"]["defaultReconcilerImage"]
+    default = yaml.safe_load((ROOT / "charts/saw-container-workspace/values.yaml").read_text())["bootstrapImage"]
     del config["reconcilerImage"]
     if override is not None:
         config["reconcilerImage"] = override

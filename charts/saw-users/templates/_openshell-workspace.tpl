@@ -4,9 +4,11 @@
       "path" .path "helm" (dict "releaseName" .release "valuesObject" .values) | toJson -}}
 {{- end -}}
 
+{{- define "saw-users.workspaceProject" -}}saw-upstream{{- end -}}
+
 {{- define "saw-users.workspaceReconcilerImage" -}}
-{{- $upstream := .Values.openshellWorkspace -}}
-{{- $image := default $upstream.defaultReconcilerImage $upstream.reconcilerImage -}}
+{{- $published := (.Files.Get "files/companion-values.yaml" | fromYaml).bootstrapImage -}}
+{{- $image := default $published .Values.openshellWorkspace.reconcilerImage -}}
 {{- if not (and (kindIs "string" $image) (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" $image)) -}}
 {{- fail "the upstream reconciler image must be an immutable digest" -}}
 {{- end -}}
@@ -402,7 +404,7 @@ and lets OpenShift restricted-v2 assign the workspace UID and fsGroup. */ -}}
 {{- if $prune -}}
 {{- $_ := set $meta "finalizers" (list "resources-finalizer.argocd.argoproj.io") -}}
 {{- end -}}
-{{- $spec := dict "project" $site.project "destination" (dict "name" $root.Values.argo.destinationName "namespace" $ns)
+{{- $spec := dict "project" (include "saw-users.workspaceProject" $root) "destination" (dict "name" $root.Values.argo.destinationName "namespace" $ns)
       "syncPolicy" (dict "automated" (dict "selfHeal" true "prune" true)
       "syncOptions" (list "ServerSideApply=true") "retry" (dict "limit" $root.Values.argo.retryLimit)) -}}
 {{- if eq $name $ns -}}

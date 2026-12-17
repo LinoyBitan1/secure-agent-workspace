@@ -47,9 +47,10 @@ def run(tmp_path, users, oidc_exit=0, defaults="openshellWorkspace: {}\n", stora
         with users_file.open("a") as values:
             yaml.safe_dump(user_values, values)
     (repo / "overrides/saw-container.yaml").write_text(defaults)
-    chart_values = repo / "charts/saw-users/values.yaml"
-    chart_values.parent.mkdir(parents=True)
-    shutil.copy(ROOT / "charts/saw-users/values.yaml", chart_values)
+    for chart in ("saw-users", "saw-container-workspace"):
+        chart_values = repo / "charts" / chart / "values.yaml"
+        chart_values.parent.mkdir(parents=True)
+        shutil.copy(ROOT / "charts" / chart / "values.yaml", chart_values)
     env = {k: v for k, v in os.environ.items() if k not in ("DEPLOYMENT_MODE", "OPENSHELL_SAW_NAME")}
     env.update(PATH=f"{bin_dir}:{os.environ['PATH']}", SAW_INIT_SKIP_IMAGE_CHECK="1", **extra)
     result = subprocess.run([str(scripts / "saw-init.sh")], cwd=repo, env=env, capture_output=True, text=True)

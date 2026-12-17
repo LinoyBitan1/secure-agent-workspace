@@ -196,7 +196,7 @@ spec:
            (!has(object.spec.podSelector.matchLabels) || size(object.spec.podSelector.matchLabels) == 0) &&
            (!has(object.spec.podSelector.matchExpressions) || size(object.spec.podSelector.matchExpressions) == 0)) :
           (request.namespace == {{ $argo | toJson }} &&
-           object.spec.project == {{ (dig "project" "saw-upstream" .Values.openshellWorkspace) | toJson }} &&
+           object.spec.project == {{ include "saw-users.workspaceProject" . | toJson }} &&
            object.spec.destination.name == 'in-cluster' && object.spec.destination.namespace == variables.workspace &&
            size(object.metadata.finalizers) == 1 &&
            object.metadata.finalizers[0] == 'resources-finalizer.argocd.argoproj.io' &&

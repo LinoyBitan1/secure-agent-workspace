@@ -1,9 +1,9 @@
 {{- $upstream := .Values.openshellWorkspace -}}
-{{- if and $upstream.project (ne (toString (index .Values.namespaceLabels "saw.redhat.com/portal")) "true") }}
+{{- if ne (toString (index .Values.namespaceLabels "saw.redhat.com/portal")) "true" }}
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: {{ $upstream.project }}
+  name: {{ include "saw-users.workspaceProject" . }}
   namespace: {{ include "saw-users.argoNamespace" . }}
   annotations: {argocd.argoproj.io/sync-wave: "-12"}
 spec:
