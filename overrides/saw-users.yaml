@@ -14,6 +14,7 @@
 #
 users:
   - name: jira7247c
+    desiredState: Stopped
     restartGeneration: 1
     profiles: [data-science]
     webSearch:
@@ -22,6 +23,7 @@ users:
       deployment:
         mode: container
   - name: jira7247k
+    desiredState: Stopped
     restartGeneration: 1
     profiles: [data-science]
     webSearch:
