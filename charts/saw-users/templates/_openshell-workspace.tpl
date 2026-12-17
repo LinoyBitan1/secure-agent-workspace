@@ -391,6 +391,10 @@ and lets OpenShift restricted-v2 assign the workspace UID and fsGroup. */ -}}
 {{- range $name := list $ns $gateway $bom -}}
 {{- $meta := dict "name" $name "namespace" $argo "labels" $labels "annotations" (dict
       "argocd.argoproj.io/sync-wave" "0") -}}
+{{- if eq $name $gateway -}}
+{{- /* The stock StatefulSet leaves defaults for the Kubernetes API to fill in. */ -}}
+{{- $_ := set $meta.annotations "argocd.argoproj.io/compare-options" "ServerSideDiff=true" -}}
+{{- end -}}
 {{- if $prune -}}
 {{- $_ := set $meta "finalizers" (list "resources-finalizer.argocd.argoproj.io") -}}
 {{- end -}}
