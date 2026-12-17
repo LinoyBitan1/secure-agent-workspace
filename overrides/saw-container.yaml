@@ -18,6 +18,9 @@ openshellWorkspace:
     workspaceClass: ""
     sharedClass: saw-shared
   governanceNamespace: openshell-agents
+  apf:
+    gatewayImageDigest: sha256:02c13417c7075434ba25603373fcad0e7902e04473d43d6191bf1cc20b774961
+    policyBundleSHA256: fc737448bd3dbd6f768ac77c4cf3684e5430e3d69f51f516fb45215486ec12b8
   gatewayRoute: false
   telemetry:
     # Best-effort OCSF export over OTLP/gRPC. Use an empty endpoint to disable it.

@@ -43,6 +43,51 @@ users:
     values:
       deployment: {mode: kata}
 
+  - name: jira7247ac
+    profiles:
+    - data-science
+    values:
+      deployment:
+        mode: container
+      governance:
+        engine: apf
+        apf:
+          caBundle: |
+            -----BEGIN CERTIFICATE-----
+            MIIBZDCCAQqgAwIBAgIUdVVSj/X+P2PKCV/h/8pkUIDrHQYwCgYIKoZIzj0EAwIw
+            JjEkMCIGA1UEAwwbU0FXIHdvcmtzaG9wIEFQRiBqaXJhNzI0N2FjMB4XDTI2MTIx
+            NzExMTE1M1oXDTI3MDMxNzExMTY1M1owJjEkMCIGA1UEAwwbU0FXIHdvcmtzaG9w
+            IEFQRiBqaXJhNzI0N2FjMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2zrY/yIm
+            wqFOG+f3rbnebAtLaZTq/KNSDY/fTNnfS/eFlccR9Wf4lCWmoWIkO2qu2cGYRukJ
+            OJHLFYUmywmayaMWMBQwEgYDVR0TAQH/BAgwBgEB/wIBADAKBggqhkjOPQQDAgNI
+            ADBFAiEA36jKms14982S1PmNdS2WPUPY0qKHa7kCEu2aQxJ8HwICIEg8aaccQ1Rj
+            +sBj7EqLsN/KN9CT9TEN5ccB7GswwW63
+            -----END CERTIFICATE-----
+    webSearch:
+      enabled: false
+  - name: jira7247ak
+    profiles:
+    - data-science
+    values:
+      deployment:
+        mode: kata
+      governance:
+        engine: apf
+        apf:
+          caBundle: |
+            -----BEGIN CERTIFICATE-----
+            MIIBZDCCAQqgAwIBAgIUHT1XUnoy4lDJYsIt25JZtBf9evowCgYIKoZIzj0EAwIw
+            JjEkMCIGA1UEAwwbU0FXIHdvcmtzaG9wIEFQRiBqaXJhNzI0N2FrMB4XDTI2MTIx
+            NzExMTE1M1oXDTI3MDMxNzExMTY1M1owJjEkMCIGA1UEAwwbU0FXIHdvcmtzaG9w
+            IEFQRiBqaXJhNzI0N2FrMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDfN+Kl2u
+            EJt/Ia/atvIDp7bRXW7zlJUkhAK6UoaqEmg6cuMBBwJkFpMnuZd0M3ZWcqf6ltwM
+            /u1+k46KJoiqU6MWMBQwEgYDVR0TAQH/BAgwBgEB/wIBADAKBggqhkjOPQQDAgNI
+            ADBFAiEAk3ixnF8KG5N4MOMZYgEhgAusjbxubH/0iDrd2OFNzfsCIFOal/uXYN1w
+            V7MRv2oPTgZFNK+WG/gPUovQXqdGHW59
+            -----END CERTIFICATE-----
+    webSearch:
+      enabled: false
+
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the host of deploymentProfiles.custom-inference (overrides/governance-profiles.yaml).
 # defaults:

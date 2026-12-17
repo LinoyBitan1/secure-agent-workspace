@@ -74,6 +74,14 @@
 {{- fail "Container and Kata APF require values.governance.apf.caBundle containing the public listener CA" -}}
 {{- end -}}
 {{- $_ := set $apfConfig.values.policyGateway.image "digest" $digest -}}
+
+{{- if eq $digest "sha256:02c13417c7075434ba25603373fcad0e7902e04473d43d6191bf1cc20b774961" -}}
+{{- if not (or (and (eq $owner "jira7247ac") (eq $mode "container")) (and (eq $owner "jira7247ak") (eq $mode "kata"))) -}}
+{{- fail "The workshop APF candidate is scoped to the two authorized APF pilots" -}}
+{{- end -}}
+{{- $_ := set $apfConfig.values.policyGateway.image "registry" "image-registry.openshift-image-registry.svc:5000" -}}
+{{- $_ := set $apfConfig.values.policyGateway.image "repository" "saw-7247-apf-build/apf-policy-gateway" -}}
+{{- end -}}
 {{- $_ := set $apfConfig "runtimeMode" $mode -}}
 {{- $_ := set $apfConfig "expectedBundleSHA256" $bundle -}}
 {{- $revision := printf "%s:%s:%s" $bundle ($apfUser.caBundle | sha256sum) ($apfUser.runtimeRevision | default "1") | sha256sum -}}
