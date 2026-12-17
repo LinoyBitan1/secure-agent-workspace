@@ -109,7 +109,8 @@
 {{- $_ := set $gatewayValues.serviceAccount "name" $gateway -}}
 {{- $_ := set $gatewayValues.sandboxServiceAccount "name" (printf "%s-sandbox" $gateway) -}}
 {{- $_ := set $gatewayValues.server.tls "certSecretName" (printf "%s-server-tls" $gateway) -}}
-{{- $_ := set $gatewayValues.server.tls "clientCaSecretName" (printf "%s-public-ca" $gateway) -}}
+{{- $_ := set $gatewayValues.server "extraVolumes" (list (dict "name" "saw-client-trust"
+      "secret" (dict "secretName" (printf "%s-client-trust" $gateway) "items" (list (dict "key" "ca.crt" "path" "ca.crt"))))) -}}
 {{- $_ := set $gatewayValues.server.tls "clientTlsSecretName" (printf "%s-peer-tls" $gateway) -}}
 {{- $_ := set $gatewayValues.server.sandboxJwt "signingSecretName" (printf "%s-jwt" $gateway) -}}
 {{- $_ := set $gatewayValues.server.credentialStorage "existingSecret" (printf "%s-kek" $gateway) -}}
@@ -129,8 +130,8 @@
 {{- $caPath := "/etc/apf-ca/ca.crt" -}}
 {{- $_ := set $trust "saw-apf-listener-ca" (dict "ca.crt" $apfUser.caBundle) -}}
 {{- $_ := set $gatewayValues "podAnnotations" (dict "saw.redhat.com/apf-ca-sha256" (sha256sum $apfUser.caBundle)) -}}
-{{- $_ := set $gatewayValues.server "extraVolumes" (list (dict "name" "saw-apf-ca" "configMap" (dict "name" "saw-apf-listener-ca"))) -}}
-{{- $_ := set $gatewayValues.server "extraVolumeMounts" (list (dict "name" "saw-apf-ca" "mountPath" "/etc/apf-ca" "readOnly" true)) -}}
+{{- $_ := set $gatewayValues.server "extraVolumes" (append $gatewayValues.server.extraVolumes (dict "name" "saw-apf-ca" "configMap" (dict "name" "saw-apf-listener-ca"))) -}}
+{{- $_ := set $gatewayValues.server "extraVolumeMounts" (append $gatewayValues.server.extraVolumeMounts (dict "name" "saw-apf-ca" "mountPath" "/etc/apf-ca" "readOnly" true)) -}}
 {{- $_ := set (get $gatewayValues.gatewayConfig "openshell.gateway") "provider_profile_sources"
       (list (dict "type" "interceptor" "name" "apf-policy-adapter")) -}}
 {{- $_ := set $gatewayValues.gatewayConfig "openshell.gateway.interceptors"
@@ -150,6 +151,9 @@
 {{- end -}}
 {{- $_ := set $gatewayValues "openshiftRoute" (dict "enabled" true "host" $routeHost) -}}
 {{- end -}}
+{{- $sans := list (printf "%s.%s" $gateway $ns) -}}
+{{- if $routeHost -}}{{- $sans = append $sans $routeHost -}}{{- end -}}
+{{- $_ := set $gatewayValues.pkiInitJob "serverDnsNames" $sans -}}
 {{- with $site.proxy -}}
 {{- $proxyCA := .caConfigMapName | default "" -}}
 {{- $proxyKey := .caKey | default "ca.crt" -}}

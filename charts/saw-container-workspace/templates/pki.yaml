@@ -36,23 +36,6 @@ spec:
       serviceAccountName: {{ $gateway }}-pki
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
-      initContainers:
-        - name: certgen
-          image: {{ .Values.certgenImage | quote }}
-          command: [/usr/local/bin/openshell-gateway]
-          args: {{ include "saw-container-workspace.certgenArgs" . }}
-          env:
-            - {name: HOME, value: /pki}
-            - {name: XDG_CONFIG_HOME, value: /pki/config}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]}
-          resources:
-            requests: {cpu: 30m, memory: 32Mi}
-            limits: {memory: 128Mi}
-          volumeMounts:
-            - {name: pki, mountPath: /pki}
       containers:
         - name: signer
           image: {{ .Values.bootstrapImage | quote }}
@@ -72,11 +55,25 @@ spec:
             limits: {memory: 128Mi}
           volumeMounts:
             - {name: pki, mountPath: /pki}
+            - {name: stock, mountPath: /stock, readOnly: true}
             - {name: scripts, mountPath: /scripts, readOnly: true}
             - {name: api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
       volumes:
         - name: pki
           emptyDir: {medium: Memory, sizeLimit: 8Mi}
+        # Wait for all three stock hook outputs without reading private keys.
+        - name: stock
+          projected:
+            sources:
+              - secret:
+                  name: {{ $gateway }}-server-tls
+                  items: [{key: ca.crt, path: ca.crt}, {key: tls.crt, path: server.crt}]
+              - secret:
+                  name: {{ $gateway }}-peer-tls
+                  items: [{key: ca.crt, path: peer-ca.crt}, {key: tls.crt, path: peer.crt}]
+              - secret:
+                  name: {{ $gateway }}-jwt
+                  items: [{key: public.pem, path: public.pem}, {key: kid, path: kid}]
         - name: scripts
           configMap: {name: {{ $scriptName }}}
         - name: api

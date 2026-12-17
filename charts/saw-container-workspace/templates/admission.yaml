@@ -1,7 +1,7 @@
 {{- $gateway := include "saw-container-workspace.gateway" . -}}
 {{- $ns := .Release.Namespace -}}
 {{- $gatewayUser := printf "system:serviceaccount:%s:%s" $ns $gateway -}}
-{{- range $suffix := list "sandbox-pods" "sandbox-templates" "driver-secrets" "bootstrap-writes" "pki-writes" "driver-pod-deletes" "driver-services" "driver-network-policies" }}
+{{- range $suffix := list "sandbox-pods" "sandbox-templates" "driver-secrets" "bootstrap-writes" "certgen-writes" "pki-writes" "driver-pod-deletes" "driver-services" "driver-network-policies" }}
 {{- $pods := eq $suffix "sandbox-pods" }}
 {{- $sandbox := eq $suffix "sandbox-templates" }}
 {{- $driver := eq $suffix "driver-secrets" }}
@@ -9,6 +9,7 @@
 {{- $service := eq $suffix "driver-services" }}
 {{- $network := eq $suffix "driver-network-policies" }}
 {{- $pki := eq $suffix "pki-writes" }}
+{{- $certgen := eq $suffix "certgen-writes" }}
 {{- $apf := and $pods $.Values.apfImages }}
 {{- $name := printf "%s-%s" $gateway $suffix }}
 ---
@@ -65,6 +66,16 @@ spec:
         variables.pod.serviceAccountName == '{{ $gateway }}-bootstrap' &&
         variables.owners.size() == 1 && variables.owners[0].kind == 'Job' &&
         variables.owners[0].apiVersion == 'batch/v1' && variables.owners[0].name == '{{ $gateway }}-bootstrap' &&
+        has(variables.owners[0].controller) && variables.owners[0].controller
+        {{- else }}
+        false
+        {{- end }}
+    - name: certgen
+      expression: >-
+        {{- if $pods }}
+        variables.pod.serviceAccountName == '{{ $gateway }}-certgen' &&
+        variables.owners.size() == 1 && variables.owners[0].kind == 'Job' &&
+        variables.owners[0].apiVersion == 'batch/v1' && variables.owners[0].name == '{{ $gateway }}-certgen' &&
         has(variables.owners[0].controller) && variables.owners[0].controller
         {{- else }}
         false
@@ -130,7 +141,7 @@ spec:
     {{- end }}
   validations:
     - expression: >-
-        variables.gateway || variables.bootstrap || variables.pki || variables.preparation || variables.reconciler || variables.relay {{ if $apf }}|| variables.apf {{ end }}||
+        variables.gateway || variables.bootstrap || variables.certgen || variables.pki || variables.preparation || variables.reconciler || variables.relay {{ if $apf }}|| variables.apf {{ end }}||
         (variables.pod.serviceAccountName == '{{ $gateway }}-sandbox' &&
         variables.role in ['workload','supervisor'] && variables.pair.matches('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$') &&
         has(variables.pod.automountServiceAccountToken) && !variables.pod.automountServiceAccountToken &&
@@ -162,7 +173,7 @@ spec:
         request.operation != 'CREATE' ||
         (variables.gateway && request.userInfo.username in
           ['system:serviceaccount:kube-system:statefulset-controller', 'system:kube-controller-manager']) ||
-        ((variables.bootstrap || variables.pki) && request.userInfo.username in
+        ((variables.bootstrap || variables.certgen || variables.pki) && request.userInfo.username in
           ['system:serviceaccount:kube-system:job-controller', 'system:kube-controller-manager']) ||
         (variables.preparation && request.userInfo.username in
           ['system:serviceaccount:kube-system:job-controller', 'system:kube-controller-manager']) ||
@@ -185,10 +196,10 @@ spec:
          oldObject.spec.?initContainers == object.spec.?initContainers &&
          oldObject.spec.?volumes == object.spec.?volumes &&
          oldObject.spec.?ephemeralContainers == object.spec.?ephemeralContainers)
-      message: Pod owners, labels, identities, containers and mounts are immutable in the pilot.
+      message: Pod owners, labels, identities, containers and mounts are immutable.
     - expression: >-
-        (!('saw.redhat.com/kubernetes-api' in variables.labels) || variables.gateway || variables.bootstrap || variables.pki || variables.reconciler) &&
-        (!('app.kubernetes.io/instance' in variables.labels) || variables.labels['app.kubernetes.io/instance'] != '{{ $gateway }}' || variables.gateway) &&
+        (!('saw.redhat.com/kubernetes-api' in variables.labels) || variables.gateway || variables.bootstrap || variables.certgen || variables.pki || variables.reconciler) &&
+        (!('app.kubernetes.io/instance' in variables.labels) || variables.labels['app.kubernetes.io/instance'] != '{{ $gateway }}' || variables.gateway || variables.certgen) &&
         {{- if $apf }}
         (!('app.kubernetes.io/name' in variables.labels) || variables.labels['app.kubernetes.io/name'] != 'apf' || variables.apf) &&
         {{- end }}
@@ -221,30 +232,56 @@ spec:
               v.secret.items.size() == 3 && v.secret.items.all(item, item.key in ['tls.crt','tls.key','trust.toml']))))))
       message: APF uses its pinned stock Pods, tokenless identity and APF-only storage and listener Secrets.
     {{- end }}
+    # Stock certgen has namespace-wide get/create on Secrets. Only its exact
+    # pinned Job may use this account, with the Kubernetes-injected API token.
+    - expression: >-
+        !variables.certgen ||
+        (variables.labels['app.kubernetes.io/name'] == 'openshell-certgen' &&
+         variables.labels['app.kubernetes.io/instance'] == '{{ $gateway }}' &&
+         variables.labels['app.kubernetes.io/component'] == 'certgen' &&
+         variables.labels['saw.redhat.com/kubernetes-api'] == 'allow' &&
+         (!has(variables.pod.initContainers) || variables.pod.initContainers.size() == 0) &&
+         (!has(variables.pod.ephemeralContainers) || variables.pod.ephemeralContainers.size() == 0) &&
+         variables.pod.containers.size() == 1 && variables.pod.containers.all(c,
+           c.name == 'certgen' && c.image == {{ $.Values.certgenImage | toJson }} &&
+           c.command == ['/usr/local/bin/openshell-gateway'] && c.args == {{ include "saw-container-workspace.certgenArgs" $ }} &&
+           !has(c.envFrom) && !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe) &&
+           c.env.size() == 1 && c.env[0].name == 'POD_NAMESPACE' && c.env[0].valueFrom.fieldRef.fieldPath == 'metadata.namespace' &&
+           c.volumeMounts.size() == 1 && c.volumeMounts.all(m, m.name.startsWith('kube-api-access-') &&
+             m.mountPath == '/var/run/secrets/kubernetes.io/serviceaccount' && m.readOnly && !has(m.subPath) && !has(m.subPathExpr))) &&
+         variables.pod.volumes.size() == 1 && variables.pod.volumes.all(v,
+           v.name.startsWith('kube-api-access-') && has(v.projected) && v.projected.sources.all(s,
+             (has(s.serviceAccountToken) && s.serviceAccountToken.path == 'token' && s.serviceAccountToken.expirationSeconds <= 3607) ||
+             (has(s.configMap) && s.configMap.name in ['kube-root-ca.crt', 'openshift-service-ca.crt']) ||
+             has(s.downwardAPI))))
+      message: Only the stock certificate hook may use the certgen ServiceAccount.
     - expression: >-
         !variables.pki ||
         (has(variables.pod.automountServiceAccountToken) && !variables.pod.automountServiceAccountToken &&
          (!has(variables.pod.ephemeralContainers) || variables.pod.ephemeralContainers.size() == 0) &&
-         variables.pod.initContainers.size() == 1 && variables.pod.initContainers.all(c,
-           c.name == 'certgen' && c.image == {{ $.Values.certgenImage | toJson }} &&
-           c.command == ['/usr/local/bin/openshell-gateway'] && c.args == {{ include "saw-container-workspace.certgenArgs" $ }} &&
-           !has(c.envFrom) && c.env.size() == 2 && c.env.all(e, !has(e.valueFrom) &&
-             (e.name == 'HOME' && e.value == '/pki' || e.name == 'XDG_CONFIG_HOME' && e.value == '/pki/config')) &&
-           c.volumeMounts.size() == 1 && c.volumeMounts.all(m, m.name == 'pki' && m.mountPath == '/pki' &&
-             !has(m.subPath) && !has(m.subPathExpr))) &&
+         (!has(variables.pod.initContainers) || variables.pod.initContainers.size() == 0) &&
          variables.pod.containers.size() == 1 && variables.pod.containers.all(c,
            c.name == 'signer' && c.image == {{ $.Values.bootstrapImage | toJson }} &&
+           !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe) &&
            c.command == ['python3', '/scripts/pki.py'] && c.args == {{ include "saw-container-workspace.pkiArgs" $ }} &&
            !has(c.envFrom) && c.env.size() == {{ ternary 2 1 $.Values.workspace.enabled }} &&
            !has(c.env[0].valueFrom) && c.env[0].name == 'PYTHONDONTWRITEBYTECODE' && c.env[0].value == '1' &&
            {{- if $.Values.workspace.enabled }}
            !has(c.env[1].valueFrom) && c.env[1].name == 'SAW_PROJECT_APF_PUBLIC_JWT' && c.env[1].value == 'true' &&
            {{- end }}
-           c.volumeMounts.size() == 3 && c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
+           c.volumeMounts.size() == 4 && c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
              (m.name == 'pki' && m.mountPath == '/pki' ||
+              m.name == 'stock' && m.mountPath == '/stock' && m.readOnly ||
               m.name == 'scripts' && m.mountPath == '/scripts' && m.readOnly ||
               m.name == 'api' && m.mountPath == '/var/run/secrets/kubernetes.io/serviceaccount' && m.readOnly))) &&
-         variables.pod.volumes.size() == 3 && variables.pod.volumes.all(v,
+         variables.pod.volumes.size() == 4 && variables.pod.volumes.all(v,
+           (v.name == 'stock' && has(v.projected) && v.projected.sources.size() == 3 &&
+            v.projected.sources.all(s, has(s.secret) && has(s.secret.items) && s.secret.items.size() == 2 &&
+              (s.secret.name == '{{ $gateway }}-server-tls' && s.secret.items.all(i,
+                (i.key == 'ca.crt' && i.path == 'ca.crt') || (i.key == 'tls.crt' && i.path == 'server.crt')) ||
+               s.secret.name == '{{ $gateway }}-peer-tls' && s.secret.items.all(i,
+                (i.key == 'ca.crt' && i.path == 'peer-ca.crt') || (i.key == 'tls.crt' && i.path == 'peer.crt')) ||
+               s.secret.name == '{{ $gateway }}-jwt' && s.secret.items.all(i, i.key in ['kid','public.pem'] && i.path == i.key)))) ||
            (v.name == 'pki' && has(v.emptyDir) && v.emptyDir.medium == 'Memory') ||
            (v.name == 'scripts' && has(v.configMap) && v.configMap.name == '{{ include "saw-container-workspace.pkiScript" $ }}') ||
            (v.name == 'api' && has(v.projected) && v.projected.sources.size() == 2 && v.projected.sources.all(source,
@@ -253,7 +290,7 @@ spec:
                has(source.configMap) && source.configMap.name == 'kube-root-ca.crt' &&
                source.configMap.items.size() == 1 && source.configMap.items[0].key == 'ca.crt' &&
                source.configMap.items[0].path == 'ca.crt')))))
-      message: Workspace PKI requires stock certgen, its isolated signer and exact input mounts.
+      message: The isolated operator signer may project only public stock certificates and JWT identity.
     - expression: >-
         !variables.preparation ||
         (has(variables.pod.automountServiceAccountToken) && !variables.pod.automountServiceAccountToken &&
@@ -306,7 +343,11 @@ spec:
   {{- else }}
   matchConditions:
     - name: identity
-      expression: {{ printf "request.userInfo.username == %s" (ternary (printf "%s-pki" $gatewayUser | toJson) (ternary (printf "%s-bootstrap" $gatewayUser | toJson) ($gatewayUser | toJson) (eq $suffix "bootstrap-writes")) $pki) | quote }}
+      {{- $actor := $gatewayUser }}
+      {{- if $certgen }}{{ $actor = printf "%s-certgen" $actor }}{{ end }}
+      {{- if $pki }}{{ $actor = printf "%s-pki" $actor }}{{ end }}
+      {{- if eq $suffix "bootstrap-writes" }}{{ $actor = printf "%s-bootstrap" $actor }}{{ end }}
+      expression: {{ printf "request.userInfo.username == %s" ($actor | toJson) | quote }}
   {{- if $driver }}
   variables:
     - {name: secretObject, expression: "request.operation == 'DELETE' ? oldObject : object"}
@@ -372,27 +413,31 @@ spec:
         has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.size() == 1 &&
         oldObject.metadata.ownerReferences[0].kind == 'Sandbox'
       message: The gateway may delete only its Sandbox-owned runtime Pods.
+  {{- else if $certgen }}
+  validations:
+    - expression: >-
+        request.operation == 'CREATE' && !has(object.stringData) && has(object.data) &&
+        (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences.size() == 0) &&
+        ((object.metadata.name == '{{ $gateway }}-jwt' && object.type == 'Opaque' &&
+          object.data.size() == 3 && 'kid' in object.data && 'signing.pem' in object.data && 'public.pem' in object.data) ||
+         (object.metadata.name in ['{{ $gateway }}-server-tls', '{{ $gateway }}-peer-tls'] &&
+          object.type == 'kubernetes.io/tls' && object.data.size() == 3 &&
+          'ca.crt' in object.data && 'tls.crt' in object.data && 'tls.key' in object.data))
+      message: OpenShell certgen may only create the workspace server, peer and JWT Secrets.
   {{- else if $pki }}
   validations:
     - expression: >-
-        (request.operation == 'DELETE' && oldObject.metadata.name == '{{ $gateway }}-pki-seed' &&
-          has(oldObject.metadata.labels) && oldObject.metadata.labels['saw.redhat.com/gateway-pki'] == '{{ $gateway }}' &&
-          has(oldObject.immutable) && oldObject.immutable) ||
-        (request.operation == 'CREATE' && has(object.immutable) && object.immutable &&
+        request.operation == 'CREATE' && has(object.immutable) && object.immutable &&
         has(object.metadata.labels) && object.metadata.labels['saw.redhat.com/gateway-pki'] == '{{ $gateway }}' &&
         (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences.size() == 0) &&
         !has(object.stringData) && has(object.data) &&
-        ((object.metadata.name == '{{ $gateway }}-pki-seed' && object.type == 'Opaque' &&
-          object.data.size() == 9 && ['ca.crt','ca.key','server.crt','server.key','peer.crt','peer.key',
-            'signing.pem','public.pem','kid'].all(key, key in object.data)) ||
+        ((object.metadata.name == '{{ $gateway }}-client-trust' && object.type == 'Opaque' &&
+          object.data.size() == 1 && 'ca.crt' in object.data) ||
          (object.metadata.name == '{{ $gateway }}-ca-signing' && object.type == 'Opaque' &&
           object.data.size() == 2 && 'ca.crt' in object.data && 'ca.key' in object.data) ||
-         (object.metadata.name == '{{ $gateway }}-jwt' && object.type == 'Opaque' &&
-          object.data.size() == 3 && 'kid' in object.data && 'signing.pem' in object.data && 'public.pem' in object.data) ||
-         (object.metadata.name in ['{{ $gateway }}-server-tls', '{{ $gateway }}-peer-tls', '{{ $gateway }}-reconciler-tls'] &&
-          object.type == 'kubernetes.io/tls' && object.data.size() == 3 &&
-          'ca.crt' in object.data && 'tls.crt' in object.data && 'tls.key' in object.data)))
-      message: Workspace PKI may only create its immutable issuance Secrets and delete its temporary seed.
+         (object.metadata.name == '{{ $gateway }}-reconciler-tls' && object.type == 'kubernetes.io/tls' &&
+          object.data.size() == 3 && 'ca.crt' in object.data && 'tls.crt' in object.data && 'tls.key' in object.data))
+      message: The operator signer may only create its immutable signing, client trust and reconciler Secrets.
   {{- else }}
   validations:
     - expression: >-

@@ -1,4 +1,4 @@
-"""Publish the stock OpenShell PKI and a separate workspace operator identity."""
+"""Issue only the workspace operator identity. Stock certgen owns peer, server and JWT keys."""
 import base64
 import hashlib
 import os
@@ -15,26 +15,22 @@ from bootstrap import Failure, api_client, openssl, public_key, read_issued_ca, 
 LABEL = "saw.redhat.com/gateway-pki"
 ROOT_KEYS = {"ca.crt", "ca.key"}
 LEAF_KEYS = {"ca.crt", "tls.crt", "tls.key"}
-JWT_KEYS = {"signing.pem", "public.pem", "kid"}
-STOCK_PATHS = {
-    "ca.crt": "ca.crt", "ca.key": "ca.key",
-    "server.crt": "server/tls.crt", "server.key": "server/tls.key",
-    "peer.crt": "client/tls.crt", "peer.key": "client/tls.key",
-    "signing.pem": "jwt/signing.pem", "public.pem": "jwt/public.pem", "kid": "jwt/kid",
-}
 
 
-def collect_stock(certgen):
-    stock = {name: (certgen / file).read_bytes() for name, file in STOCK_PATHS.items()}
-    stock["ca.crt"] = read_issued_ca(certgen / "ca.crt")
-    return stock
+def operator_root(gateway):
+    key = openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256")
+    cert = openssl(
+        "req", "-new", "-x509", "-sha256", "-days", "3650", "-key", "/dev/stdin",
+        "-subj", f"/CN={gateway}-operator-ca",
+        "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+        "-addext", "extendedKeyUsage=critical,clientAuth",
+        "-addext", "subjectKeyIdentifier=hash", stdin=key,
+    )
+    return {"ca.crt": cert, "ca.key": key}
 
 
-def stock_leaf(stock, role):
-    return {"ca.crt": stock["ca.crt"], "tls.crt": stock[role + ".crt"], "tls.key": stock[role + ".key"]}
-
-
-def issue_operator(work, root, gateway):
+def issue_operator(work, root, gateway, server_ca):
     key = openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256")
     request = openssl("req", "-new", "-key", "/dev/stdin", "-subj", f"/CN={gateway}-reconciler/OU=operator", stdin=key)
     (work / "ca.key").write_bytes(root["ca.key"])
@@ -46,17 +42,21 @@ def issue_operator(work, root, gateway):
         "authorityKeyIdentifier=keyid:always\n"
     )
     cert = openssl(
-        "x509", "-req", "-CA", str(work / "ca.crt"), "-CAkey", str(work / "ca.key"),
+        "x509", "-req", "-CA", str(work / "operator-ca.crt"), "-CAkey", str(work / "ca.key"),
         "-set_serial", "0x" + secrets.token_hex(16), "-days", "90", "-sha256",
         "-extfile", str(work / "extensions"), stdin=request,
     )
-    return {"ca.crt": root["ca.crt"], "tls.crt": cert, "tls.key": key}
+    # The reconciler verifies the server against stock trust, never the operator issuer.
+    return {"ca.crt": server_ca, "tls.crt": cert, "tls.key": key}
 
 
-def validate_root(work, root):
-    ca = work / "ca.crt"
+def validate_root(work, root, gateway):
+    ca = work / "operator-ca.crt"
     ca.write_bytes(root["ca.crt"])
     read_issued_ca(ca)
+    subject = openssl("x509", "-noout", "-subject", "-nameopt", "RFC2253", stdin=root["ca.crt"])
+    if subject.decode().strip() != f"subject=CN={gateway}-operator-ca":
+        raise Failure("Unexpected operator signing root.")
     if openssl("x509", "-noout", "-pubkey", stdin=root["ca.crt"]) != public_key(root["ca.key"]):
         raise Failure("The retained signing root has a mismatched private key.")
     openssl("verify", "-x509_strict", "-check_ss_sig", "-CAfile", str(ca), str(ca))
@@ -64,8 +64,8 @@ def validate_root(work, root):
         raise Failure("The retained signing root is not a CA.")
 
 
-def validate_leaf(work, root, gateway, role, leaf, sans=()):
-    if leaf["ca.crt"] != root["ca.crt"]:
+def validate_leaf(work, server_ca, gateway, role, leaf, sans=()):
+    if leaf["ca.crt"] != server_ca:
         raise Failure("A retained TLS identity has a different workspace CA.")
     subjects = {
         "server": "CN=openshell-server",
@@ -75,9 +75,9 @@ def validate_leaf(work, root, gateway, role, leaf, sans=()):
     subject = openssl("x509", "-noout", "-subject", "-nameopt", "RFC2253", stdin=leaf["tls.crt"])
     if subject.decode().strip() != "subject=" + subjects[role]:
         raise Failure("A retained TLS identity has an unexpected subject.")
-    if openssl("x509", "-noout", "-pubkey", stdin=leaf["tls.crt"]) != public_key(leaf["tls.key"]):
-        raise Failure("A retained TLS identity has a mismatched private key.")
     if role == "reconciler":
+        if openssl("x509", "-noout", "-pubkey", stdin=leaf["tls.crt"]) != public_key(leaf["tls.key"]):
+            raise Failure("A retained TLS identity has a mismatched private key.")
         try:
             openssl("x509", "-noout", "-checkend", "0", stdin=leaf["tls.crt"])
         except subprocess.CalledProcessError:
@@ -86,7 +86,8 @@ def validate_leaf(work, root, gateway, role, leaf, sans=()):
         if eku.decode().splitlines()[-1].strip() != "TLS Web Client Authentication":
             raise Failure("The operator identity requires only client authentication usage.")
     purpose = "sslserver" if role == "server" else "sslclient"
-    flags = ["verify", "-x509_strict", "-purpose", purpose, "-CAfile", str(work / "ca.crt")]
+    issuer = work / ("operator-ca.crt" if role == "reconciler" else "ca.crt")
+    flags = ["verify", "-x509_strict", "-purpose", purpose, "-CAfile", str(issuer)]
     cert = work / "leaf.crt"
     cert.write_bytes(leaf["tls.crt"])
     openssl(*flags, str(cert))
@@ -96,8 +97,7 @@ def validate_leaf(work, root, gateway, role, leaf, sans=()):
 
 def validate_jwt(data):
     public_der = openssl("pkey", "-pubin", "-outform", "DER", stdin=data["public.pem"])
-    derived_der = openssl("pkey", "-pubout", "-outform", "DER", stdin=data["signing.pem"])
-    if derived_der != public_der or hashlib.sha256(public_der).hexdigest()[:32].encode() != data["kid"]:
+    if hashlib.sha256(public_der).hexdigest()[:32].encode() != data["kid"]:
         raise Failure("Retained OpenShell JWT key material is inconsistent.")
 
 
@@ -121,62 +121,41 @@ def project_jwt_public_identity(call, namespace, gateway, jwt):
         raise Failure("The APF public identity differs from the workspace's retained gateway JWT identity.")
 
 
-def provision(call, namespace, gateway, certgen, dns, work, *, project_public_jwt=False):
+def provision(call, namespace, gateway, stock, dns, work, *, project_public_jwt=False):
     path = f"/api/v1/namespaces/{namespace}/secrets/{gateway}-"
-
-    def keep(suffix, keys, generate, validate, *, secret_type="Opaque"):
-        return retain(call, namespace, gateway, suffix, keys, generate, validate,
-                      secret_type=secret_type, label=LABEL)
-
-    def missing_stock():
-        raise Failure("A stock OpenShell PKI Secret is missing after bootstrap. Restore it from the workspace backup.")
-
-    def new_seed():
-        if any(call("GET", path + suffix) is not None for suffix in
-               ("ca-signing", "public-ca", "jwt", "server-tls", "peer-tls", "reconciler-tls")):
-            raise Failure("Retained workspace PKI would conflict with a new OpenShell seed.")
-        return collect_stock(certgen)
-
-    def validate_seed(data):
-        validate_root(work, data)
-        validate_leaf(work, data, gateway, "server", stock_leaf(data, "server"), dns)
-        validate_leaf(work, data, gateway, "peer", stock_leaf(data, "peer"))
-        validate_jwt(data)
-
-    if call("GET", path + "pki-seed") is not None or call("GET", path + "ca-signing") is None:
-        stock, seed_meta = keep("pki-seed", STOCK_PATHS, new_seed, validate_seed)
-    else:
-        stock, seed_meta = None, None
-
-    root, _ = keep("ca-signing", ROOT_KEYS,
-                   (lambda: {key: stock[key] for key in ROOT_KEYS}) if stock else missing_stock,
-                   lambda data: validate_root(work, data))
-    if stock and any(stock[key] != root[key] for key in ROOT_KEYS):
-        raise Failure("The OpenShell seed and retained signing root differ.")
+    server_ca = read_issued_ca(stock / "ca.crt")
+    (work / "ca.crt").write_bytes(server_ca)
+    for role, ca, sans in (("server", server_ca, dns), ("peer", read_issued_ca(stock / "peer-ca.crt"), ())):
+        validate_leaf(work, server_ca, gateway, role,
+                      {"ca.crt": ca, "tls.crt": (stock / f"{role}.crt").read_bytes()}, sans)
+    jwt = {key: (stock / key).read_bytes() for key in ("kid", "public.pem")}
+    validate_jwt(jwt)
     public = call("GET", path + "public-ca")
-    if public is not None and public.get("data") != {"ca.crt": base64.b64encode(root["ca.crt"]).decode()}:
-        raise Failure("The retained public trust differs from the workspace signing root.")
+    if public is not None and public.get("data") != {"ca.crt": base64.b64encode(server_ca).decode()}:
+        raise Failure("The retained public trust differs from the stock server CA.")
 
-    for role in ("server", "peer"):
-        sans = dns if role == "server" else ()
-        candidate = stock_leaf(stock, role) if stock else None
-        leaf, _ = keep(role + "-tls", LEAF_KEYS, (lambda: candidate) if stock else missing_stock,
-                       lambda leaf: validate_leaf(work, root, gateway, role, leaf, sans), secret_type="kubernetes.io/tls")
-        if candidate and leaf != candidate:
-            raise Failure("The retained TLS identity differs from the OpenShell seed.")
-    stock_jwt = {key: stock[key] for key in JWT_KEYS} if stock else None
-    jwt, _ = keep("jwt", JWT_KEYS, (lambda: stock_jwt) if stock else missing_stock, validate_jwt)
-    if stock_jwt and jwt != stock_jwt:
-        raise Failure("The retained JWT identity differs from the OpenShell seed.")
+    def new_root():
+        if any(call("GET", path + suffix) is not None for suffix in ("client-trust", "reconciler-tls", "public-ca")):
+            raise Failure("Missing operator signing root. Restore the workspace backup.")
+        return operator_root(gateway)
+
+    root, _ = retain(call, namespace, gateway, "ca-signing", ROOT_KEYS, new_root,
+                     lambda data: validate_root(work, data, gateway), label=LABEL)
+    expected = {"ca.crt": server_ca + root["ca.crt"]}
+
+    def validate_trust(data):
+        if data != expected:
+            raise Failure("The retained gateway client trust has changed.")
+
     if project_public_jwt:
         project_jwt_public_identity(call, namespace, gateway, jwt)
-    keep("reconciler-tls", LEAF_KEYS, lambda: issue_operator(work, root, gateway),
-         lambda leaf: validate_leaf(work, root, gateway, "reconciler", leaf), secret_type="kubernetes.io/tls")
-    if seed_meta is not None:
-        call("DELETE", path + "pki-seed", {
-            "apiVersion": "v1", "kind": "DeleteOptions",
-            "preconditions": {"uid": seed_meta["uid"], "resourceVersion": seed_meta["resourceVersion"]},
-        })
+    retain(call, namespace, gateway, "reconciler-tls", LEAF_KEYS,
+           lambda: issue_operator(work, root, gateway, server_ca),
+           lambda leaf: validate_leaf(work, server_ca, gateway, "reconciler", leaf),
+           secret_type="kubernetes.io/tls", label=LABEL)
+    # Publish last. The gateway cannot mount its listener trust until validation succeeds.
+    retain(call, namespace, gateway, "client-trust", {"ca.crt"}, lambda: expected,
+           validate_trust, label=LABEL)
 
 
 def main():
@@ -188,7 +167,7 @@ def main():
             raise Failure("Invalid workspace PKI names.")
         os.umask(0o077)
         with TemporaryDirectory(prefix="signing-", dir="/pki") as work:
-            provision(api_client(), namespace, gateway, Path("/pki/certgen"), dns, Path(work),
+            provision(api_client(), namespace, gateway, Path("/stock"), dns, Path(work),
                       project_public_jwt=os.environ.get("SAW_PROJECT_APF_PUBLIC_JWT") == "true")
         return 0
     except Failure as error:

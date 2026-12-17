@@ -120,8 +120,9 @@ def test_new_workspace_renders_one_namespace_and_exactly_three_owned_apps(tmp_pa
     values = source["helm"]["valuesObject"]
     assert values["server"]["oidc"]["issuer"] == "https://sso.apps.pilot.test/realms/openshell"
     assert values["openshiftRoute"]["host"] == "saw-pilot-gateway.apps.pilot.test"
-    assert values["server"]["tls"]["clientCaSecretName"] == "saw-pilot-gateway-public-ca"
-    assert not values["pkiInitJob"]["enabled"]
+    assert values["pkiInitJob"]["enabled"]
+    assert values["openshiftRoute"]["host"] in values["pkiInitJob"]["serverDnsNames"]
+    assert {"name": "OPENSHELL_TLS_CLIENT_CA", "value": "/etc/saw-client-trust/ca.crt"} in values["server"]["extraEnv"]
     assert values["server"].get("defaultRuntimeClassName", "") == ("saw-kata" if mode == "kata" else "")
     assert by_kind(docs, "ApplicationSet") == []
     namespace = by_kind(docs, "Namespace")[0]

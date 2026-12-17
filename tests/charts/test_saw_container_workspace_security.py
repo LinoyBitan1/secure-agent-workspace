@@ -1,3 +1,7 @@
+import base64
+import copy
+import hashlib
+import json
 import runpy
 import shutil
 import subprocess
@@ -35,47 +39,101 @@ def test_bootstrap_identity_has_only_two_fixed_reads(objects):
     assert not any(kind == "Secret" for kind, _ in objects)
 
 
-def test_stock_certgen_has_no_api_token_and_signer_has_fixed_names(objects):
+def test_operator_signer_is_separate_from_stock_certgen(objects):
     assert not {kind for kind, _ in objects} & {"Issuer", "Certificate", "Secret"}
     job = objects["Job", f"{GW}-pki"]
     assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync"
-    assert int(job["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]) < int(
-        objects["Job", f"{GW}-bootstrap"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
+    def wave(name):
+        return int(objects["Job", f"{GW}-{name}"]["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
+
+    assert wave("pki") < wave("bootstrap")
     pod = job["spec"]["template"]["spec"]
     assert pod["serviceAccountName"] == f"{GW}-pki"
     assert pod["automountServiceAccountToken"] is False
-    certgen, = pod["initContainers"]
-    assert certgen["command"] == ["/usr/local/bin/openshell-gateway"]
-    assert certgen["args"] == [
-        "generate-certs", "--output-dir=/pki/certgen", *(
-            f"--server-san={name}" for name in (GW, f"{GW}.{NS}", f"{GW}.{NS}.svc", f"{GW}.{NS}.svc.cluster.local")
-        )
-    ]
-    assert certgen["volumeMounts"] == [{"name": "pki", "mountPath": "/pki"}]
-    assert next(v["emptyDir"]["medium"] for v in pod["volumes"] if v["name"] == "pki") == "Memory"
-    assert not any("secret" in v for v in pod["volumes"])
+    assert not pod.get("initContainers")
+    volumes = {v["name"]: v for v in pod["volumes"]}
+    assert volumes["pki"]["emptyDir"]["medium"] == "Memory"
+    sources = volumes["stock"]["projected"]["sources"]
+    assert {s["secret"]["name"]: {i["key"] for i in s["secret"]["items"]} for s in sources} == {
+        f"{GW}-server-tls": {"ca.crt", "tls.crt"}, f"{GW}-peer-tls": {"ca.crt", "tls.crt"},
+        f"{GW}-jwt": {"public.pem", "kid"}}
+    assert not any("secret" in v for v in volumes.values())
     [signer] = pod["containers"]
-    assert signer["env"] == [{"name": "PYTHONDONTWRITEBYTECODE", "value": "1"}]
-    pod_policy = objects["ValidatingAdmissionPolicy", f"{GW}-sandbox-pods"]["spec"]
-    [pki_validation] = [rule["expression"] for rule in pod_policy["validations"]
-                        if rule["expression"].startswith("!variables.pki ||")]
-    assert "!has(c.envFrom) && c.env.size() == 1" in pki_validation
-    assert "SAW_PROJECT_APF_PUBLIC_JWT" not in pki_validation
-    names = [f"{GW}-{leaf}" for leaf in ("pki-seed", "ca-signing", "server-tls", "peer-tls",
-                                       "reconciler-tls", "jwt", "public-ca")]
-    assert objects["Role", f"{GW}-pki"]["rules"] == [
+    assert {"name": "stock", "mountPath": "/stock", "readOnly": True} in signer["volumeMounts"]
+    names = [f"{GW}-{leaf}" for leaf in ("ca-signing", "client-trust", "reconciler-tls", "public-ca")]
+    assert [rule for rule in objects["Role", f"{GW}-pki"]["rules"] if "secrets" in rule["resources"]] == [
         {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create"]},
         {"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"], "resourceNames": names},
-        {"apiGroups": [""], "resources": ["secrets"], "verbs": ["delete"], "resourceNames": names[:1]},
     ]
-    policy = objects["ValidatingAdmissionPolicy", f"{GW}-pki-writes"]["spec"]
-    assert policy["failurePolicy"] == "Fail"
-    rule, = policy["matchConstraints"]["resourceRules"]
-    assert rule["resources"] == ["secrets"]
-    assert {"CREATE", "DELETE"} <= set(rule["operations"])
-    expression = policy["validations"][0]["expression"]
-    assert f"request.operation == 'DELETE' && oldObject.metadata.name == '{GW}-pki-seed'" in expression
-    assert "request.operation == 'CREATE' && has(object.immutable)" in expression
+    for actor, suffixes in (("certgen", ["server-tls", "peer-tls", "jwt"]),
+                            ("pki", ["ca-signing", "client-trust", "reconciler-tls"])):
+        policy = objects["ValidatingAdmissionPolicy", f"{GW}-{actor}-writes"]["spec"]
+        assert policy["failurePolicy"] == "Fail"
+        assert policy["matchConditions"][0]["expression"] == (
+            f'request.userInfo.username == "system:serviceaccount:{NS}:{GW}-{actor}"')
+        expression = policy["validations"][0]["expression"]
+        assert "request.operation == 'CREATE'" in expression
+        assert all(f"'{GW}-{name}'" in expression for name in suffixes)
+        if actor == "pki":
+            assert "object.immutable" in expression
+        else:
+            assert all(f"'{GW}-{name}'" not in expression for name in ["ca-signing", "client-trust", "reconciler-tls"])
+
+
+@pytest.mark.ci_external
+@pytest.mark.parametrize("mode,route", [("container", False), ("kata", True)])
+def test_pinned_certgen_job_matches_companion_admission(tmp_path, mode, route):
+    from openshell_chart import pinned_archive, render_source
+    from test_saw_upstream_workspaces import docs_from, render_file, upstream_config, workspace
+
+    chart = pinned_archive()
+    if not chart:
+        pytest.skip("Set SAW_UPSTREAM_OPENSHELL_CHART to the pinned archive.")
+    config = upstream_config(mode)
+    config["openshellWorkspace"]["gatewayRoute"] = route
+    apps = {d["metadata"]["name"]: d["spec"] for d in docs_from(
+        render_file(tmp_path, [workspace("pilot", mode)], config)) if d["kind"] == "Application"}
+    companion = next(source for source in apps[NS]["sources"] if source["path"] == "charts/saw-container-workspace")
+    actual = docs_from(render_source(apps[GW]["source"], NS, tmp_path / "gateway.json", chart=chart,
+                                    api_versions=["agents.x-k8s.io/v1beta1/Sandbox"]))
+    actual += docs_from(render_source(companion, NS, tmp_path / "companion.json", api_versions=[
+        "policy.networking.k8s.io/v1alpha1/AdminNetworkPolicy", "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy"]))
+    objects = {(doc["kind"], doc["metadata"]["name"]): doc for doc in actual}
+    name = f"{GW}-certgen"
+    job = objects["Job", name]
+    assert job["metadata"]["annotations"]["helm.sh/hook"] == "pre-install,pre-upgrade"
+    assert job["spec"]["activeDeadlineSeconds"] == 300
+    pod = job["spec"]["template"]
+    assert pod["metadata"]["labels"]["saw.redhat.com/kubernetes-api"] == "allow"
+    assert pod["spec"]["serviceAccountName"] == name
+    assert not pod["spec"].get("volumes") and not pod["spec"].get("initContainers")
+    [container] = pod["spec"]["containers"]
+    assert container["command"] == ["/usr/local/bin/openshell-gateway"]
+    policy = objects["ValidatingAdmissionPolicy", f"{GW}-sandbox-pods"]["spec"]
+    [rule] = [v["expression"] for v in policy["validations"] if v["expression"].startswith("!variables.certgen ||")]
+    assert container["image"] in rule
+    assert json.dumps(container["args"], separators=(",", ":")) in rule
+    assert "kube-api-access-" in rule and "!has(c.envFrom)" in rule
+    assert objects["Role", name]["rules"] == [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "create"]}]
+    assert objects["RoleBinding", name]["subjects"] == [{"kind": "ServiceAccount", "name": name, "namespace": NS}]
+    gateway = objects["StatefulSet", GW]["spec"]["template"]["spec"]
+    [listener] = gateway["containers"]
+    assert container["image"] == listener["image"]
+    env = {item["name"]: item.get("value") for item in listener["env"]}
+    assert env["OPENSHELL_TLS_CLIENT_CA"] == "/etc/saw-client-trust/ca.crt"
+    assert env["OPENSHELL_PEER_TLS_CA_FILE"] == "/etc/openshell-tls/server/ca.crt"
+    assert {"name": "saw-client-trust", "mountPath": "/etc/saw-client-trust", "readOnly": True} in listener["volumeMounts"]
+    volumes = {v["name"]: v["secret"] for v in gateway["volumes"] if "secret" in v}
+    assert volumes["saw-client-trust"] == {"secretName": f"{GW}-client-trust", "items": [{"key": "ca.crt", "path": "ca.crt"}]}
+    assert not {v["secretName"] for v in volumes.values()} & {f"{GW}-ca-signing", f"{GW}-reconciler-tls"}
+    identity = next(v["secret"] for v in objects["Deployment", f"{GW}-reconciler"]["spec"]["template"]["spec"]["volumes"]
+                    if v["name"] == "identity")
+    assert identity["secretName"] == f"{GW}-reconciler-tls"
+    assert {i["key"] for i in identity["items"]} == {"ca.crt", "tls.crt", "tls.key"}
+    rules = objects["ClusterRole", f"{NS}-{GW}"]["rules"]
+    assert [r["verbs"] for r in rules if "nodes" in r["resources"]] == [["list"]]
+    assert [r["resourceNames"] for r in rules if "runtimeclasses" in r["resources"]] == (
+        [["saw-kata"]] if mode == "kata" else [])
 
 
 @pytest.mark.parametrize(("suffix", "resources"), [
@@ -153,106 +211,89 @@ def stock_bundle(openssl, directory, sans):
     (directory / "jwt/kid").write_text(hashlib.sha256(der).hexdigest()[:32])
 
 
-def test_pki_recovers_first_stock_seed_and_renews_only_operator(tmp_path, monkeypatch):
-    if not shutil.which("openssl"):
-        pytest.skip("OpenSSL is required to exercise workspace PKI")
+def test_operator_trust_is_workspace_local_and_only_leaf_renews(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(CHART / "files"))
     pki = runpy.run_path(CHART / "files/pki.py")
     openssl = pki["openssl"]
-    issued = tmp_path / "issued"
-    candidate = tmp_path / "next"
-    work = tmp_path / "work"
+    stock, work = tmp_path / "stock", tmp_path / "work"
     work.mkdir()
     sans = [f"{GW}.{NS}.svc", f"{GW}.{NS}.svc.cluster.local", "cli.example.test"]
-    stock_bundle(openssl, issued, sans)
-    stock_bundle(openssl, candidate, sans)
+    stock_bundle(openssl, stock, sans)
+    for src, dst in (("ca.crt", "peer-ca.crt"), ("client/tls.crt", "peer.crt"), ("server/tls.crt", "server.crt"),
+                     ("jwt/kid", "kid"), ("jwt/public.pem", "public.pem")):
+        shutil.copyfile(stock / src, stock / dst)
     objects = {}
     writes = []
-    fail_jwt_once = True
-    race_seed_once = True
 
     def call(method, path, body=None):
-        nonlocal fail_jwt_once, race_seed_once
-        name = path.rsplit("/", 1)[-1]
         if method == "GET":
-            return copy.deepcopy(objects.get(name))
-        if method == "POST":
-            name = body["metadata"]["name"]
-            if name == f"{GW}-jwt" and fail_jwt_once:
-                fail_jwt_once = False
-                raise OSError("interrupted after creating the TLS leaves")
-            if name in objects:
-                return None
-            writes.append((method, name))
-            meta = body["metadata"]
-            meta["uid"] = f"uuid-{len(writes)}"
-            meta["resourceVersion"] = str(len(writes))
-            if name.endswith("-pki-seed") and race_seed_once:
-                # Another Job won the atomic POST with this validated seed.
-                race_seed_once = False
-                objects[name] = copy.deepcopy(body)
-                return None
-            objects[name] = copy.deepcopy(body)
-            return objects[name]
-        assert method == "DELETE" and name == f"{GW}-pki-seed"
-        assert body["preconditions"] == {key: objects[name]["metadata"][key] for key in ("uid", "resourceVersion")}
-        writes.append((method, name))
-        del objects[name]
+            return copy.deepcopy(objects.get(path.rsplit("/", 1)[-1]))
+        assert method == "POST"
+        name = body["metadata"]["name"]
+        assert name not in objects
+        writes.append(name)
+        objects[name] = copy.deepcopy(body)
 
-    def provision(material):
-        pki["provision"](call, NS, GW, material, sans, work)
+    def provision():
+        pki["provision"](call, NS, GW, stock, sans, work, project_public_jwt=True)
 
     def data(suffix):
         return {key: base64.b64decode(value) for key, value in objects[f"{GW}-{suffix}"]["data"].items()}
 
-    with pytest.raises(OSError, match="interrupted"):
-        provision(issued)
-    assert f"{GW}-pki-seed" in objects
-    provision(candidate)
-    assert f"{GW}-pki-seed" not in objects
+    issuer = f"{GW}-ca-signing"
+    # Missing projected input must not mint an operator CA.
+    kid = (stock / "kid").read_bytes()
+    (stock / "kid").unlink()
+    with pytest.raises(FileNotFoundError):
+        provision()
+    assert not writes
+    (stock / "kid").write_bytes(kid)
+    provision()
+    server_ca = (stock / "ca.crt").read_bytes()
     root = data("ca-signing")
-    assert root["ca.crt"] == (issued / "ca.crt").read_bytes()
-    assert (issued / "ca.crt").read_bytes() != (candidate / "ca.crt").read_bytes()
-    peer = data("peer-tls")
-    server = data("server-tls")
     operator = data("reconciler-tls")
-    assert server["tls.crt"] == (issued / "server/tls.crt").read_bytes()
-    assert peer["tls.crt"] == (issued / "client/tls.crt").read_bytes()
-    assert data("jwt") == {key: (issued / "jwt" / key).read_bytes() for key in ("signing.pem", "public.pem", "kid")}
-    assert {leaf["ca.crt"] for leaf in (peer, server, operator)} == {root["ca.crt"]}
-    assert len({leaf["tls.key"] for leaf in (peer, server, operator)}) == 3
+    assert root["ca.crt"] != server_ca == operator["ca.crt"]
+    assert data("client-trust") == {"ca.crt": server_ca + root["ca.crt"]}
+    bundle = tmp_path / "client-trust.pem"
+    bundle.write_bytes(data("client-trust")["ca.crt"])
+    for leaf in (stock / "peer.crt", work / "leaf.crt"):
+        openssl("verify", "-x509_strict", "-purpose", "sslclient", "-CAfile", str(bundle), str(leaf))
+    with pytest.raises(subprocess.CalledProcessError):
+        openssl("verify", "-purpose", "sslserver", "-CAfile", str(bundle), str(work / "leaf.crt"))
+    with pytest.raises(pki["Failure"], match="unexpected subject"):
+        pki["validate_leaf"](work, server_ca, GW, "reconciler",
+                             {"ca.crt": server_ca, "tls.crt": (stock / "peer.crt").read_bytes()})
+    other = pki["operator_root"]("saw-other-gateway")
+    pki["validate_root"](work, other, "saw-other-gateway")
+    foreign = pki["issue_operator"](work, other, "saw-other-gateway", server_ca)
+    (work / "foreign.crt").write_bytes(foreign["tls.crt"])
+    with pytest.raises(subprocess.CalledProcessError):
+        openssl("verify", "-purpose", "sslclient", "-CAfile", str(bundle), str(work / "foreign.crt"))
     openssl("x509", "-noout", "-checkend", str(89 * 86400), stdin=operator["tls.crt"])
     with pytest.raises(subprocess.CalledProcessError):
         openssl("x509", "-noout", "-checkend", str(91 * 86400), stdin=operator["tls.crt"])
-    with pytest.raises(pki["Failure"], match="unexpected subject"):
-        pki["validate_leaf"](work, root, GW, "reconciler", peer)
 
-    restored = copy.deepcopy(objects)
-    write_count = len(writes)
-    provision(candidate)
-    assert len(writes) == write_count
-    assert objects == restored
-    public_identity = f"{GW}-apf-jwt-public"
-    assert public_identity not in objects
-    pki["provision"](call, NS, GW, candidate, sans, work, project_public_jwt=True)
-    assert writes[write_count:] == [("POST", public_identity)]
-    projected = objects[public_identity]
-    assert projected["kind"] == "ConfigMap" and projected["immutable"]
-    assert projected["data"] == {key: data("jwt")[key].decode() for key in ("kid", "public.pem")}
-    pki["provision"](call, NS, GW, candidate, sans, work, project_public_jwt=True)
-    assert writes[write_count:] == [("POST", public_identity)]
-    projected["data"]["kid"] = "0" * 32
-    with pytest.raises(pki["Failure"], match="APF public identity differs"):
-        pki["provision"](call, NS, GW, candidate, sans, work, project_public_jwt=True)
-    write_count = len(writes)
+    original = copy.deepcopy(objects)
+    assert writes == [issuer, f"{GW}-apf-jwt-public", f"{GW}-reconciler-tls", f"{GW}-client-trust"]
+    writes.clear()
+    provision()
+    assert not writes and objects == original
+    # Retry after interruption, then perform manual renewal.
+    del objects[f"{GW}-client-trust"]
+    provision()
+    assert objects == original
     del objects[f"{GW}-reconciler-tls"]
-    provision(candidate)
-    assert writes[write_count:] == [("POST", f"{GW}-reconciler-tls")]
+    provision()
+    assert writes == [f"{GW}-client-trust", f"{GW}-reconciler-tls"]
     assert data("reconciler-tls")["tls.key"] != operator["tls.key"]
-    assert all(objects[name] == original for name, original in restored.items() if not name.endswith("-reconciler-tls"))
-    del objects[f"{GW}-peer-tls"]
-    with pytest.raises(pki["Failure"], match="Restore it from the workspace backup"):
-        provision(candidate)
+    assert all(objects[name] == obj for name, obj in original.items() if not name.endswith("-reconciler-tls"))
+    objects[f"{GW}-apf-jwt-public"]["data"]["kid"] = "0" * 32
+    with pytest.raises(pki["Failure"], match="APF public identity differs"):
+        provision()
+    del objects[issuer]
+    with pytest.raises(pki["Failure"], match="Missing operator signing root"):
+        provision()
+    assert issuer not in objects
 
 
 def test_opt_in_workspace_keeps_raw_vault_key_and_uses_projected_owner(tmp_path):
@@ -287,6 +328,3 @@ def test_opt_in_workspace_keeps_raw_vault_key_and_uses_projected_owner(tmp_path)
                                   capture_output=True, text=True)
         assert rejected.returncode != 0
         assert "ordinary runtime and local audit" in rejected.stderr
-import base64
-import copy
-import hashlib

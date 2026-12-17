@@ -240,7 +240,8 @@ def test_upstream_apf_uses_the_existing_companion_application(tmp_path, kubernet
     assert set(applications) == {"saw-alice", "saw-alice-gateway", "saw-alice-bom"}
     gateway = applications["saw-alice-gateway"]["source"]["helm"]["valuesObject"]
     config = gateway["gatewayConfig"]
-    assert gateway["server"]["extraVolumes"] == [{"name": "saw-apf-ca", "configMap": {"name": "saw-apf-listener-ca"}}]
+    assert {"name": "saw-apf-ca", "configMap": {"name": "saw-apf-listener-ca"}} in gateway["server"]["extraVolumes"]
+    assert {"name": "saw-apf-ca", "mountPath": "/etc/apf-ca", "readOnly": True} in gateway["server"]["extraVolumeMounts"]
     [admission] = config["openshell.gateway.interceptors"]
     [middleware] = config["openshell.supervisor.middleware"]
     assert admission["grpc_endpoint"] == "https://saw-apf.saw-alice.svc.cluster.local:18081"
