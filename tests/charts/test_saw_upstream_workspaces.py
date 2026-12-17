@@ -82,8 +82,7 @@ def test_workspace_sources_share_relay_ca(tmp_path, issuer_ca, relay_ca):
 def test_upstream_runtime_image_defaults_and_can_be_overridden(tmp_path, override):
     inputs = upstream_config()
     config = inputs["openshellWorkspace"]
-    chart_values = yaml.safe_load((ROOT / "charts/saw-users/values.yaml").read_text())
-    default = chart_values["openshellWorkspace"]["defaultReconcilerImage"]
+    default = yaml.safe_load((ROOT / "charts/saw-container-workspace/values.yaml").read_text())["bootstrapImage"]
     del config["reconcilerImage"]
     if override is not None:
         config["reconcilerImage"] = override
@@ -92,7 +91,9 @@ def test_upstream_runtime_image_defaults_and_can_be_overridden(tmp_path, overrid
     companion = next(app for app in by_kind(docs, "Application") if app["metadata"]["name"] == "saw-pilot")
     values = {source["path"]: source["helm"]["valuesObject"] for source in companion["spec"]["sources"]}
     expected = override or default
-
+    companion_values = values["charts/saw-container-workspace"]
+    assert "enabled" not in companion_values["workspace"]
+    assert "enabled" not in companion_values["reconciler"]
 
     assert values["charts/saw-container-workspace"]["reconciler"]["image"] == expected
     assert values["charts/saw-container-workspace"]["bootstrapImage"] == expected

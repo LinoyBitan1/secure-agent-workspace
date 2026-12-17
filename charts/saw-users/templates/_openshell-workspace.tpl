@@ -4,9 +4,11 @@
       "path" .path "helm" (dict "releaseName" .release "valuesObject" .values) | toJson -}}
 {{- end -}}
 
+{{- define "saw-users.workspaceProject" -}}saw-upstream{{- end -}}
+
 {{- define "saw-users.workspaceReconcilerImage" -}}
-{{- $upstream := .Values.openshellWorkspace -}}
-{{- $image := default $upstream.defaultReconcilerImage $upstream.reconcilerImage -}}
+{{- $published := (.Files.Get "files/companion-values.yaml" | fromYaml).bootstrapImage -}}
+{{- $image := default $published .Values.openshellWorkspace.reconcilerImage -}}
 {{- if not (and (kindIs "string" $image) (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" $image)) -}}
 {{- fail "the upstream reconciler image must be an immutable digest" -}}
 {{- end -}}
@@ -281,7 +283,7 @@
 {{- end -}}
 {{- $_ := set $compiler "workloadRuntimeClassDigest" $site.kataRuntimeClassDigest -}}
 {{- end -}}
-{{- $workspace := dict "enabled" true "mode" $mode "slots" $slots "credentialBindings" $credentialBindings
+{{- $workspace := dict "mode" $mode "slots" $slots "credentialBindings" $credentialBindings
       "vaultPrefix" $prefix "secretStore" ($site.secretStore | default "vault-backend") -}}
 {{- with $storage.workspaceClass -}}{{ $_ := set $workspace "storageClass" . -}}{{- end -}}
 {{- with $storage.sharedClass -}}{{ $_ := set $workspace "sharedStorageClass" . -}}{{- end -}}
@@ -290,7 +292,7 @@
 {{- $_ := set $compiler "customInferenceURL" . -}}
 {{- end -}}
 {{- $reconcilerImage := include "saw-users.workspaceReconcilerImage" $root -}}
-{{- $reconciler := dict "enabled" true "image" $reconcilerImage
+{{- $reconciler := dict "image" $reconcilerImage
       "ownerIssuer" $issuer "approvedProfiles" (list $profile) "compiler" $compiler "allowedImages" $images "relaySlots" $relaySlots
       "modelInputKeys" (keys $modelInputs | sortAlpha) -}}
 {{- with $storage.reconcilerClass -}}{{ $_ := set $reconciler "storageClass" . -}}{{- end -}}
@@ -302,9 +304,14 @@
 {{- end -}}
 {{- $govPeer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $governance))
       "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "governance-interceptor")) -}}
-{{- if $apf -}}{{- $govPeer = dict "podSelector" $apfPeer -}}{{- end -}}
+{{- $govPorts := list (dict "protocol" "TCP" "port" 18081) -}}
+{{- if $apf -}}
+{{- $govPeer = dict "podSelector" $apfPeer -}}
+{{- /* The gateway registers the middleware before the supervisor calls it. */ -}}
+{{- $govPorts = append $govPorts (dict "protocol" "TCP" "port" 9099) -}}
+{{- end -}}
 {{- $_ := set $companionNetwork.gateway "egress" (prepend ($companionNetwork.gateway.egress | default list)
-      (dict "to" (list $govPeer) "ports" (list (dict "protocol" "TCP" "port" 18081)))) -}}
+      (dict "to" (list $govPeer) "ports" $govPorts)) -}}
 {{- if $collectorPeer -}}
 {{- $_ := set $companionNetwork.gateway "egress" (append $companionNetwork.gateway.egress
       (dict "to" (list $collectorPeer) "ports" (list (dict "protocol" "TCP" "port" $collectorPort)))) -}}
@@ -410,7 +417,7 @@ and lets OpenShift restricted-v2 assign the workspace UID and fsGroup. */ -}}
 {{- if $prune -}}
 {{- $_ := set $meta "finalizers" (list "resources-finalizer.argocd.argoproj.io") -}}
 {{- end -}}
-{{- $spec := dict "project" $site.project "destination" (dict "name" $root.Values.argo.destinationName "namespace" $ns)
+{{- $spec := dict "project" (include "saw-users.workspaceProject" $root) "destination" (dict "name" $root.Values.argo.destinationName "namespace" $ns)
       "syncPolicy" (dict "automated" (dict "selfHeal" true "prune" true)
       "syncOptions" (list "ServerSideApply=true") "retry" (dict "limit" $root.Values.argo.retryLimit)) -}}
 {{- if eq $name $ns -}}

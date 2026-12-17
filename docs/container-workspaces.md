@@ -49,8 +49,10 @@ separately; failed hooks can leave retained receipts or Keycloak clients.
 
 A new Container or Kata workspace uses one approved profile. Keep deployment
 mode fixed for its lifetime. A move between VM, Container and Kata requires
-a separately qualified migration. Confidential Kata and signed external
-audit receipts require the earlier qualified chart; its operational
-documentation covers enrollment and retained history.
+a separately qualified migration. Both governance engines use ordinary
+Container or Kata isolation and local audit storage. The workspace chart
+rejects confidential Kata and signed external audit receipts. Installing
+Trustee alone outside this workspace path does not enable either feature.
+Consult the earlier architecture only for existing confidential deployments.
 [Earlier architecture](https://github.com/validatedpatterns-sandbox/secure-agent-workspace/blob/a596bb5a2f9cc161c1f9fce6b655deaa41573eb2/docs/container-workspaces.md) ·
 [Kata qualification](kata-workspaces.md)

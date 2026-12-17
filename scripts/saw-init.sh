@@ -44,7 +44,9 @@ fi
 # Users and the runtime image from the same files the pattern reads.
 # SAW_USERS_VALUES_FILE may name either file, so read users and defaults from
 # all of them.
-read -r container_users vm_needed reconciler_image shared_class < <(python3 - "${root}/charts/saw-users/values.yaml" "$users_file" "${root}/overrides/saw-users.yaml" "$defaults_file" <<'EOF'
+read -r container_users vm_needed reconciler_image shared_class < <(python3 - \
+    "${root}/charts/saw-users/values.yaml" "${root}/charts/saw-container-workspace/values.yaml" \
+    "$defaults_file" "${root}/overrides/saw-users.yaml" "$users_file" <<'EOF'
 import sys, yaml
 
 def read_values(path):
@@ -61,11 +63,12 @@ def merge_values(base, override):
         result[key] = merge_values(previous, value) if isinstance(previous, dict) and isinstance(value, dict) else value
     return result
 
-chart = read_values(sys.argv[1])
+chart_file, companion_file, *overrides = sys.argv[1:]
+chart = read_values(chart_file)
 site = chart.get("openshellWorkspace") or {}
 defaults = chart.get("defaults") or {}
 users = []
-for path in dict.fromkeys(reversed(sys.argv[2:5])):
+for path in dict.fromkeys(overrides):
     values = read_values(path)
     if "openshellWorkspace" in values:
         site = merge_values(site, values["openshellWorkspace"] or {})
@@ -85,7 +88,7 @@ for name in profile_names:
         shared_class = (site.get("storage") or {}).get("sharedClass") or "saw-shared"
         break
 print(",".join(u["name"] for u in container_users) or "-", "yes" if not users or len(container_users) != len(users) else "no",
-      site.get("reconcilerImage") or site.get("defaultReconcilerImage") or "-", shared_class)
+      site.get("reconcilerImage") or read_values(companion_file).get("bootstrapImage") or "-", shared_class)
 EOF
 )
 

@@ -92,7 +92,7 @@ spec:
         {{- end }}
     - name: preparation
       expression: >-
-        {{- if and $pods $.Values.workspace.enabled }}
+        {{- if $pods }}
         variables.pod.serviceAccountName == 'saw-gate-preparation' && variables.owners.size() == 1 &&
         variables.owners[0].apiVersion == 'batch/v1' && variables.owners[0].kind == 'Job' &&
         has(variables.owners[0].controller) && variables.owners[0].controller &&
@@ -117,7 +117,7 @@ spec:
     - name: relay
       expression: >-
         false
-        {{- if and $pods $.Values.workspace.enabled }}
+        {{- if $pods }}
         {{- range $slot, $info := $.Values.workspace.slots }}
         {{- if $info.ui }}
         {{- $id := printf "%s/%s" $ns $slot | sha256sum | trunc 16 }}
@@ -264,11 +264,9 @@ spec:
            c.name == 'signer' && c.image == {{ $.Values.bootstrapImage | toJson }} &&
            !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe) &&
            c.command == ['python3', '/scripts/pki.py'] && c.args == {{ include "saw-container-workspace.pkiArgs" $ }} &&
-           !has(c.envFrom) && c.env.size() == {{ ternary 2 1 $.Values.workspace.enabled }} &&
+           !has(c.envFrom) && c.env.size() == 2 &&
            !has(c.env[0].valueFrom) && c.env[0].name == 'PYTHONDONTWRITEBYTECODE' && c.env[0].value == '1' &&
-           {{- if $.Values.workspace.enabled }}
            !has(c.env[1].valueFrom) && c.env[1].name == 'SAW_PROJECT_APF_PUBLIC_JWT' && c.env[1].value == 'true' &&
-           {{- end }}
            c.volumeMounts.size() == 4 && c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
              (m.name == 'pki' && m.mountPath == '/pki' ||
               m.name == 'stock' && m.mountPath == '/stock' && m.readOnly ||

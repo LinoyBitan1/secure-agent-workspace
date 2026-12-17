@@ -1,5 +1,4 @@
 {{- $ws := .Values.workspace -}}
-{{- if $ws.enabled -}}
 {{- $ns := .Release.Namespace -}}
 {{- $gateway := include "saw-container-workspace.gateway" . -}}
 {{- $owner := trimPrefix "saw-" $ns -}}
@@ -175,6 +174,5 @@ spec:
     - secretKey: {{ $key | quote }}
       remoteRef: {key: {{ printf "%s/%s" $prefix $name | quote }}, property: {{ $key | quote }}}
     {{- end }}
-{{- end }}
 {{- end }}
 {{- end }}

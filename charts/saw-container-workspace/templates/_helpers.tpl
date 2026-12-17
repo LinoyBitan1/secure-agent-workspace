@@ -39,11 +39,9 @@
 {{- define "saw-container-workspace.reconcilerModelClaims" -}}
 {{- $claims := list -}}
 {{- $reconciler := .Values.reconciler | default dict -}}
-{{- if $reconciler.enabled -}}
 {{- range ($reconciler.compiler | default dict).bindings -}}
 {{- if and .toolGate .toolGate.modelSelector -}}
 {{- $claims = append $claims .toolGate.trusted.claimName -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $claims | sortAlpha | toJson -}}
