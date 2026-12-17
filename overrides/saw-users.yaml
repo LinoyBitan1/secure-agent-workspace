@@ -38,7 +38,6 @@ users:
     values:
       deployment: {mode: container}
   - name: jira7247gk
-    desiredState: Stopped
     profiles: [data-science]
     webSearch: {enabled: false}
     values:
