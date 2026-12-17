@@ -110,6 +110,9 @@ def test_new_workspace_renders_one_namespace_and_exactly_three_owned_apps(tmp_pa
     for application in applications.values():
         assert application["spec"]["destination"]["namespace"] == "saw-pilot"
         assert application["metadata"]["labels"]["saw.redhat.com/workspace-intake"] == "git"
+        compare = application["metadata"]["annotations"].get("argocd.argoproj.io/compare-options")
+        expected = "ServerSideDiff=true" if application["metadata"]["name"] == "saw-pilot-gateway" else None
+        assert compare == expected
     source = applications["saw-pilot-gateway"]["spec"]["source"]
     assert source["repoURL"] == "oci://quay.io/ai-openshell/charts/openshell"
     assert source["targetRevision"] == "sha256:b54e51396fbbbb1ef00b9272590a261c62455ea880ce6f6c0f4c15dbcb3afd94"

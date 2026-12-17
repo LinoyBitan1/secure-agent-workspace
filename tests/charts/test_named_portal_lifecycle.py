@@ -24,7 +24,16 @@ def test_workspace_forms_use_immutable_site_templates_and_registry_versions(tmp_
     manifest = one(docs, "ConfigMap", env["WORKSPACE_TEMPLATES_NAME"])
     assert manifest["immutable"] is True
     assert manifest["metadata"]["namespace"] == env["WORKSPACE_TEMPLATES_NAMESPACE"] == "rhdh"
-    assert f"{mode}-data-science.json" in manifest["data"]
+    template = json.loads(manifest["data"][f"{mode}-data-science.json"])
+    apps = [resource for resource in template["resources"] if resource["kind"] == "Application"]
+    assert len(apps) == 3
+    assert {app["metadata"]["name"] for app in apps} == {
+        "saw-sawprototypeowner", "saw-sawprototypeowner-gateway", "saw-sawprototypeowner-bom",
+    }
+    for app in apps:
+        compare = app["metadata"]["annotations"].get("argocd.argoproj.io/compare-options")
+        expected = "ServerSideDiff=true" if app["metadata"]["name"].endswith("-gateway") else None
+        assert compare == expected
 
     pipeline = one(docs, "Pipeline", "saw-workspace-delete")["spec"]
     assert [stage["timeout"] for stage in pipeline["tasks"]] == ["5m0s", "42m0s", "5m0s"]
