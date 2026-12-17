@@ -255,10 +255,6 @@
 {{- $_ := set $binding "toolGate" $gate -}}
 {{- end -}}
 {{- with $slot.dataMounts -}}{{ $_ := set $binding "mounts" . -}}{{- end -}}
-{{- /* The workshop canary measures Kata's explicit workload memory request against the default guest size. */ -}}
-{{- if and (eq $owner "jira7247rk") (eq $mode "kata") (eq $profile "data-science") (not $apf) (eq $name "default/notebook") -}}
-{{- $_ := set $binding "resources" (dict "requests" (dict "memory" "3Gi") "limits" (dict "memory" "3Gi")) -}}
-{{- end -}}
 {{- $hash := printf "%s/%s" $ns $name | sha256sum | trunc 16 -}}
 {{- if $slot.ui -}}
 {{- $_ := set $binding "browser" (dict "ownerLogin" $owner "origin" (printf "https://ui-%s.apps.%s" $hash $root.Values.global.clusterDomain)) -}}

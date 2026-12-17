@@ -90,9 +90,3 @@ users:
 #     egress:
 #       extraAllow:
 #         - api.inference.example.com
-
-  - name: jira7247rk
-    profiles: [data-science]
-    webSearch: {enabled: false}
-    values:
-      deployment: {mode: kata}
