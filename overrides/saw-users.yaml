@@ -32,6 +32,17 @@ users:
       deployment:
         mode: kata
 
+  - name: jira7247gc
+    profiles: [data-science]
+    webSearch: {enabled: false}
+    values:
+      deployment: {mode: container}
+  - name: jira7247gk
+    profiles: [data-science]
+    webSearch: {enabled: false}
+    values:
+      deployment: {mode: kata}
+
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the host of deploymentProfiles.custom-inference (overrides/governance-profiles.yaml).
 # defaults:
